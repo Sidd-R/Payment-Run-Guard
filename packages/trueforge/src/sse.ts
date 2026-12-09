@@ -1,4 +1,4 @@
-import type { WireEvent } from './wire';
+import type { WireEvent } from './wire.ts';
 
 function parseSseFrame(frame: string): WireEvent[] {
   const out: WireEvent[] = [];

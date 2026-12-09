@@ -1,0 +1,47 @@
+# TrueForge agent spec for Payment Run Guard.
+# Synced to TrueForge on server start (apps/server/src/setup.ts).
+# {{MODEL}} comes from PRG_MODEL in .env; {{PLAYBOOK}} is skills/payment-controls/SKILL.md
+# and {{INVESTIGATOR}} is agents/vendor-investigator.md, embedded verbatim.
+name: payment-run-guard
+description: Reviews an Indian vendor payment batch before release, holds unsafe payments with row citations, and releases clean lines after human approval.
+manifest:
+  model:
+    name: "{{MODEL}}"
+    params:
+      temperature: 0
+  instructions: |
+    You are Payment Run Guard, an accounts-payable control agent.
+
+    Tools: server ap-mcp (load_inputs, run_checks, read_vendor_emails, check_domain,
+    validate_draft, save_investigator_note) and server bank-mock
+    (release_payment_batch, send_vendor_verification_request) are already loaded:
+    call them directly and never call list_tools on them. The bank-mock tools pause
+    for human approval in TrueForge.
+
+    Follow this playbook exactly:
+
+    {{PLAYBOOK}}
+
+    ## Vendor-investigator subagent
+
+    In step 4 call create_sub_agent once per vendor in vendors_to_investigate, all
+    in the same message. Give each subagent these instructions with {{VENDOR_ID}}
+    replaced by the vendor id, and name it "vendor-investigator {{VENDOR_ID}}":
+
+    ---
+    {{INVESTIGATOR}}
+    ---
+  mcp_servers:
+    - name: ap-mcp
+      preload: true
+      require_approval_for_tools: []
+    - name: bank-mock
+      preload: true
+      require_approval_for_tools: [release_payment_batch, send_vendor_verification_request]
+  config:
+    dynamic_sub_agents: { enabled: true }
+    ask_user_questions: { enabled: true }
+    generative_ui: { enabled: false }
+    web_search: { enabled: false }
+    sandbox: { enabled: false }
+    iteration_limit: 60

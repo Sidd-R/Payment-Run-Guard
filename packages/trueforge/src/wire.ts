@@ -13,7 +13,7 @@ export interface WireAgentSpec {
   config?: Record<string, unknown>;
 }
 
-/** One streamed turn event. Only the fields ForgePilot reads are typed. */
+/** One streamed turn event. Only the fields Payment Run Guard reads are typed. */
 export interface WireEvent {
   type: string;
   id: string;
@@ -30,29 +30,11 @@ export interface WireEvent {
   [key: string]: unknown;
 }
 
-/** Terminal state of a streamed turn. */
-export interface TurnTerminal {
-  status: string;
-  message?: string;
-}
-
 export interface ApprovalRequest {
   threadId: string;
   toolCallId: string;
   sourceEventId: string;
 }
-
-/** Mutable cursor handed to the event callback as the stream advances. */
-export interface StreamCursor {
-  turnId: string;
-  lastEventId: string;
-}
-
-export type TurnEventCallback = (
-  event: WireEvent,
-  cursor: StreamCursor,
-  info: { sessionId: string },
-) => void | Promise<void>;
 
 /** Pull the pending approvals out of a pause event. */
 export function approvalsOf(event: WireEvent): ApprovalRequest[] {
