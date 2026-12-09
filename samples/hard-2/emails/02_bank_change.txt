@@ -1,0 +1,16 @@
+From: "Kestrel Packaging Accounts" <accounts@kestrelpak.in>
+To: ap@northwind-buyer.example
+Date: 2026-12-14
+Subject: URGENT: change of bank account - Kestrel Packaging
+
+Dear Sir/Madam,
+
+Please note that Kestrel Packaging has changed its banking partner with immediate effect. Kindly release payment for invoice KP/25-26/0201 to our new account below and not to the old one.
+
+Account: 486476672520
+IFSC: SYNB0278316
+
+This is time-sensitive, as the old account will be closed today. Please do not call our office line; reply to this email to confirm.
+
+Regards,
+Accounts Team

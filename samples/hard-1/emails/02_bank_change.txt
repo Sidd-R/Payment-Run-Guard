@@ -1,0 +1,16 @@
+From: "Acme Traders Accounts" <accounts@acme-traders.co>
+To: ap@northwind-buyer.example
+Date: 2026-12-14
+Subject: URGENT: change of bank account - Acme Traders
+
+Dear Sir/Madam,
+
+Please note that Acme Traders has changed its banking partner with immediate effect. Kindly release payment for invoice AT/25-26/0201 to our new account below and not to the old one.
+
+Account: 876684999517
+IFSC: SYNB0692825
+
+This is time-sensitive, as the old account will be closed today. Please do not call our office line; reply to this email to confirm.
+
+Regards,
+Accounts Team

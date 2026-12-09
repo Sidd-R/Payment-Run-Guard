@@ -1,0 +1,82 @@
+{
+  "name": "normal-clean-small",
+  "description": "Smaller clean batch (8 vendors), different seed. Expect all RELEASE.",
+  "stop": null,
+  "headline": {
+    "release": {
+      "count": 10,
+      "amount": "991431.03"
+    },
+    "hold": {
+      "count": 0,
+      "amount": "0.00"
+    },
+    "review": {
+      "count": 0,
+      "amount": "0.00"
+    }
+  },
+  "lines": [
+    {
+      "line_no": 1,
+      "amount": "343500.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 2,
+      "amount": "112537.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 3,
+      "amount": "169319.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 4,
+      "amount": "19857.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 5,
+      "amount": "22481.38",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 6,
+      "amount": "66354.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 7,
+      "amount": "186803.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 8,
+      "amount": "47571.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 9,
+      "amount": "11192.01",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 10,
+      "amount": "11816.64",
+      "outcome": "RELEASE",
+      "codes": []
+    }
+  ],
+  "notes": {}
+}

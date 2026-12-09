@@ -1,0 +1,12 @@
+From: accounts@saffronoffice.in
+To: ap@northwind-buyer.example
+Date: 2026-12-12
+Subject: Payment reminder for SO/25-26/0201
+
+Dear Accounts Team,
+
+This is a gentle reminder that invoice SO/25-26/0201 from Saffron Office Supplies is due this week.
+
+Regards,
+Billing Desk
+Saffron Office Supplies

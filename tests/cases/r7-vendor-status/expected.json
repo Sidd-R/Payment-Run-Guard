@@ -1,0 +1,108 @@
+{
+  "name": "r7-vendor-status",
+  "description": "A blocked vendor, an inactive vendor (2 lines) and a vendor id missing from the master. Expect R7 HOLD on all four lines.",
+  "stop": null,
+  "headline": {
+    "release": {
+      "count": 9,
+      "amount": "1463064.50"
+    },
+    "hold": {
+      "count": 4,
+      "amount": "296391.12"
+    },
+    "review": {
+      "count": 0,
+      "amount": "0.00"
+    }
+  },
+  "lines": [
+    {
+      "line_no": 1,
+      "amount": "474809.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 2,
+      "amount": "111749.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 3,
+      "amount": "121560.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 4,
+      "amount": "17147.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 5,
+      "amount": "17033.11",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 6,
+      "amount": "87679.00",
+      "outcome": "HOLD",
+      "codes": [
+        "R7"
+      ]
+    },
+    {
+      "line_no": 7,
+      "amount": "179562.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 8,
+      "amount": "58467.39",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 9,
+      "amount": "9654.00",
+      "outcome": "HOLD",
+      "codes": [
+        "R7"
+      ]
+    },
+    {
+      "line_no": 10,
+      "amount": "11558.12",
+      "outcome": "HOLD",
+      "codes": [
+        "R7"
+      ]
+    },
+    {
+      "line_no": 11,
+      "amount": "148347.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 12,
+      "amount": "334390.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 13,
+      "amount": "187500.00",
+      "outcome": "HOLD",
+      "codes": [
+        "R7"
+      ]
+    }
+  ],
+  "notes": {}
+}

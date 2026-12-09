@@ -1,0 +1,94 @@
+{
+  "name": "normal-clean",
+  "description": "Ordinary week: every line matches the master and history. Expect all lines RELEASE.",
+  "stop": null,
+  "headline": {
+    "release": {
+      "count": 12,
+      "amount": "1547799.96"
+    },
+    "hold": {
+      "count": 0,
+      "amount": "0.00"
+    },
+    "review": {
+      "count": 0,
+      "amount": "0.00"
+    }
+  },
+  "lines": [
+    {
+      "line_no": 1,
+      "amount": "321431.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 2,
+      "amount": "83565.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 3,
+      "amount": "130411.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 4,
+      "amount": "22512.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 5,
+      "amount": "16147.56",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 6,
+      "amount": "73138.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 7,
+      "amount": "280825.35",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 8,
+      "amount": "42506.81",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 9,
+      "amount": "11116.51",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 10,
+      "amount": "12079.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 11,
+      "amount": "212745.73",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 12,
+      "amount": "341322.00",
+      "outcome": "RELEASE",
+      "codes": []
+    }
+  ],
+  "notes": {}
+}

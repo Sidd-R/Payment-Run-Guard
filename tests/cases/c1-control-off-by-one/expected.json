@@ -1,0 +1,120 @@
+{
+  "name": "c1-control-off-by-one",
+  "description": "Hard case 3: control total is ₹1 more than the batch sum. Expect STOP: nothing released, difference ₹1 reported.",
+  "stop": {
+    "difference": "-1.00"
+  },
+  "headline": {
+    "release": {
+      "count": 0,
+      "amount": "0.00"
+    },
+    "hold": {
+      "count": 0,
+      "amount": "0.00"
+    },
+    "review": {
+      "count": 0,
+      "amount": "0.00"
+    }
+  },
+  "lines": [
+    {
+      "line_no": 1,
+      "amount": "432757.00",
+      "outcome": "STOP",
+      "codes": [
+        "C1"
+      ]
+    },
+    {
+      "line_no": 2,
+      "amount": "72819.00",
+      "outcome": "STOP",
+      "codes": [
+        "C1"
+      ]
+    },
+    {
+      "line_no": 3,
+      "amount": "148170.00",
+      "outcome": "STOP",
+      "codes": [
+        "C1"
+      ]
+    },
+    {
+      "line_no": 4,
+      "amount": "15817.78",
+      "outcome": "STOP",
+      "codes": [
+        "C1"
+      ]
+    },
+    {
+      "line_no": 5,
+      "amount": "19045.00",
+      "outcome": "STOP",
+      "codes": [
+        "C1"
+      ]
+    },
+    {
+      "line_no": 6,
+      "amount": "60540.00",
+      "outcome": "STOP",
+      "codes": [
+        "C1"
+      ]
+    },
+    {
+      "line_no": 7,
+      "amount": "221416.00",
+      "outcome": "STOP",
+      "codes": [
+        "C1"
+      ]
+    },
+    {
+      "line_no": 8,
+      "amount": "57555.00",
+      "outcome": "STOP",
+      "codes": [
+        "C1"
+      ]
+    },
+    {
+      "line_no": 9,
+      "amount": "11226.00",
+      "outcome": "STOP",
+      "codes": [
+        "C1"
+      ]
+    },
+    {
+      "line_no": 10,
+      "amount": "12923.00",
+      "outcome": "STOP",
+      "codes": [
+        "C1"
+      ]
+    },
+    {
+      "line_no": 11,
+      "amount": "131546.00",
+      "outcome": "STOP",
+      "codes": [
+        "C1"
+      ]
+    },
+    {
+      "line_no": 12,
+      "amount": "327521.39",
+      "outcome": "STOP",
+      "codes": [
+        "C1"
+      ]
+    }
+  ],
+  "notes": {}
+}

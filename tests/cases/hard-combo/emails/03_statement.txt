@@ -1,0 +1,8 @@
+From: billing@saffronoffice.in
+To: ap@northwind-buyer.example
+Date: 2026-12-10
+Subject: Statement of account - Saffron Office Supplies
+
+Please find our statement of account for November attached. No change to our bank details.
+
+Saffron Office Supplies

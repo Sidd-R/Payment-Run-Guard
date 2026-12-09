@@ -1,0 +1,98 @@
+{
+  "name": "r5-bank-change-window",
+  "description": "Unverified bank changes 3 and 30 days (boundary) before payment, one 31 days before, one 5 days before but callback-verified. Expect R5 HOLD for 3 and 30 only.",
+  "stop": null,
+  "headline": {
+    "release": {
+      "count": 10,
+      "amount": "1014186.34"
+    },
+    "hold": {
+      "count": 2,
+      "amount": "468240.00"
+    },
+    "review": {
+      "count": 0,
+      "amount": "0.00"
+    }
+  },
+  "lines": [
+    {
+      "line_no": 1,
+      "amount": "363256.00",
+      "outcome": "HOLD",
+      "codes": [
+        "R5"
+      ]
+    },
+    {
+      "line_no": 2,
+      "amount": "68762.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 3,
+      "amount": "104984.00",
+      "outcome": "HOLD",
+      "codes": [
+        "R5"
+      ]
+    },
+    {
+      "line_no": 4,
+      "amount": "24912.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 5,
+      "amount": "16536.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 6,
+      "amount": "73711.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 7,
+      "amount": "259163.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 8,
+      "amount": "54401.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 9,
+      "amount": "9501.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 10,
+      "amount": "12604.34",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 11,
+      "amount": "187807.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 12,
+      "amount": "306789.00",
+      "outcome": "RELEASE",
+      "codes": []
+    }
+  ],
+  "notes": {}
+}

@@ -1,0 +1,121 @@
+{
+  "name": "hard-stop-with-issues",
+  "description": "Control total ₹1 short and a lookalike bank-change email for Kestrel. Expect STOP for the whole batch (C1 overrides every other outcome).",
+  "stop": {
+    "difference": "1.00"
+  },
+  "headline": {
+    "release": {
+      "count": 0,
+      "amount": "0.00"
+    },
+    "hold": {
+      "count": 0,
+      "amount": "0.00"
+    },
+    "review": {
+      "count": 0,
+      "amount": "0.00"
+    }
+  },
+  "lines": [
+    {
+      "line_no": 1,
+      "amount": "405919.91",
+      "outcome": "STOP",
+      "codes": [
+        "C1"
+      ]
+    },
+    {
+      "line_no": 2,
+      "amount": "94134.95",
+      "outcome": "STOP",
+      "codes": [
+        "C1",
+        "R9"
+      ]
+    },
+    {
+      "line_no": 3,
+      "amount": "110040.73",
+      "outcome": "STOP",
+      "codes": [
+        "C1"
+      ]
+    },
+    {
+      "line_no": 4,
+      "amount": "22502.00",
+      "outcome": "STOP",
+      "codes": [
+        "C1"
+      ]
+    },
+    {
+      "line_no": 5,
+      "amount": "22228.00",
+      "outcome": "STOP",
+      "codes": [
+        "C1"
+      ]
+    },
+    {
+      "line_no": 6,
+      "amount": "83710.03",
+      "outcome": "STOP",
+      "codes": [
+        "C1"
+      ]
+    },
+    {
+      "line_no": 7,
+      "amount": "290798.00",
+      "outcome": "STOP",
+      "codes": [
+        "C1"
+      ]
+    },
+    {
+      "line_no": 8,
+      "amount": "56884.71",
+      "outcome": "STOP",
+      "codes": [
+        "C1"
+      ]
+    },
+    {
+      "line_no": 9,
+      "amount": "12335.00",
+      "outcome": "STOP",
+      "codes": [
+        "C1"
+      ]
+    },
+    {
+      "line_no": 10,
+      "amount": "10097.14",
+      "outcome": "STOP",
+      "codes": [
+        "C1"
+      ]
+    },
+    {
+      "line_no": 11,
+      "amount": "134161.00",
+      "outcome": "STOP",
+      "codes": [
+        "C1"
+      ]
+    },
+    {
+      "line_no": 12,
+      "amount": "264978.00",
+      "outcome": "STOP",
+      "codes": [
+        "C1"
+      ]
+    }
+  ],
+  "notes": {}
+}

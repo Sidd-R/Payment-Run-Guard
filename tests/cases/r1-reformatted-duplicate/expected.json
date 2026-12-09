@@ -1,0 +1,98 @@
+{
+  "name": "r1-reformatted-duplicate",
+  "description": "Hard case 2: INV-0042 already paid, batch has inv0042; plus a second paid invoice written with spaces. Expect R1 HOLD on both.",
+  "stop": null,
+  "headline": {
+    "release": {
+      "count": 10,
+      "amount": "987951.43"
+    },
+    "hold": {
+      "count": 2,
+      "amount": "397190.11"
+    },
+    "review": {
+      "count": 0,
+      "amount": "0.00"
+    }
+  },
+  "lines": [
+    {
+      "line_no": 1,
+      "amount": "314530.00",
+      "outcome": "HOLD",
+      "codes": [
+        "R1"
+      ]
+    },
+    {
+      "line_no": 2,
+      "amount": "109643.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 3,
+      "amount": "148228.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 4,
+      "amount": "24536.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 5,
+      "amount": "16861.77",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 6,
+      "amount": "82660.11",
+      "outcome": "HOLD",
+      "codes": [
+        "R1"
+      ]
+    },
+    {
+      "line_no": 7,
+      "amount": "202598.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 8,
+      "amount": "49289.66",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 9,
+      "amount": "13631.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 10,
+      "amount": "11562.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 11,
+      "amount": "160213.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 12,
+      "amount": "251389.00",
+      "outcome": "RELEASE",
+      "codes": []
+    }
+  ],
+  "notes": {}
+}

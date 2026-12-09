@@ -1,0 +1,98 @@
+{
+  "name": "r4-bank-mismatch",
+  "description": "One line with a different account number and one with a different IFSC from the master. Expect R4 HOLD on both.",
+  "stop": null,
+  "headline": {
+    "release": {
+      "count": 10,
+      "amount": "1094483.00"
+    },
+    "hold": {
+      "count": 2,
+      "amount": "317970.93"
+    },
+    "review": {
+      "count": 0,
+      "amount": "0.00"
+    }
+  },
+  "lines": [
+    {
+      "line_no": 1,
+      "amount": "306391.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 2,
+      "amount": "81726.97",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 3,
+      "amount": "136564.00",
+      "outcome": "HOLD",
+      "codes": [
+        "R4"
+      ]
+    },
+    {
+      "line_no": 4,
+      "amount": "19031.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 5,
+      "amount": "21818.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 6,
+      "amount": "59749.20",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 7,
+      "amount": "181406.93",
+      "outcome": "HOLD",
+      "codes": [
+        "R4"
+      ]
+    },
+    {
+      "line_no": 8,
+      "amount": "54162.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 9,
+      "amount": "11656.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 10,
+      "amount": "12482.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 11,
+      "amount": "197032.83",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 12,
+      "amount": "330434.00",
+      "outcome": "RELEASE",
+      "codes": []
+    }
+  ],
+  "notes": {}
+}

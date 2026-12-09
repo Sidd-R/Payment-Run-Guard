@@ -1,0 +1,98 @@
+{
+  "name": "r6-invalid-gstin",
+  "description": "Hard case 5: one vendor GSTIN with a wrong check digit and one with a bad format. Expect R6 HOLD for their lines.",
+  "stop": null,
+  "headline": {
+    "release": {
+      "count": 10,
+      "amount": "1177505.38"
+    },
+    "hold": {
+      "count": 2,
+      "amount": "281145.00"
+    },
+    "review": {
+      "count": 0,
+      "amount": "0.00"
+    }
+  },
+  "lines": [
+    {
+      "line_no": 1,
+      "amount": "331347.49",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 2,
+      "amount": "76842.00",
+      "outcome": "HOLD",
+      "codes": [
+        "R6"
+      ]
+    },
+    {
+      "line_no": 3,
+      "amount": "106826.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 4,
+      "amount": "25691.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 5,
+      "amount": "21298.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 6,
+      "amount": "82280.61",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 7,
+      "amount": "279798.66",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 8,
+      "amount": "45462.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 9,
+      "amount": "10355.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 10,
+      "amount": "9591.00",
+      "outcome": "RELEASE",
+      "codes": []
+    },
+    {
+      "line_no": 11,
+      "amount": "204303.00",
+      "outcome": "HOLD",
+      "codes": [
+        "R6"
+      ]
+    },
+    {
+      "line_no": 12,
+      "amount": "264855.62",
+      "outcome": "RELEASE",
+      "codes": []
+    }
+  ],
+  "notes": {}
+}
