@@ -1,0 +1,16 @@
+{
+  "name": "@prg/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@prg/engine": "*",
+    "@prg/mcp": "*",
+    "@prg/trueforge": "*",
+    "express": "^5.1.0",
+    "fflate": "^0.8.2",
+    "multer": "^2.0.0",
+    "yaml": "^2.8.0"
+  },
+  "devDependencies": { "@types/express": "^5.0.0", "@types/multer": "^2.0.0" }
+}

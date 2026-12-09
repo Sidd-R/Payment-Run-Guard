@@ -1,0 +1,216 @@
+/**
+ * Drives one run through TrueForge: session per attempt, streamed turn,
+ * every event persisted to run_events (so runs replay after a restart),
+ * approvals and ask-user pauses surfaced to the UI and answered back to
+ * TrueForge. The agent loop itself lives in TrueForge.
+ */
+import { EventEmitter } from 'node:events';
+import type { Results } from '@prg/engine';
+import type { RunStatus, Store } from '@prg/mcp';
+import { AttemptFailed, MessageBuffer, TrueForgeClient, withFallback, type WireEvent } from '@prg/trueforge';
+import { costUsd, type Config } from './config.ts';
+import { renderAgentSpec } from './setup.ts';
+
+export interface BusEvent {
+  seq: number;
+  ts: string;
+  type: string;
+  payload: unknown;
+}
+
+interface Live {
+  abort: AbortController;
+  sessionId: string;
+  turnId: string;
+  headers: Record<string, string>;
+  cancelled: boolean;
+  usageBase: { input: number; cached: number; output: number };
+}
+
+export interface RunnerOptions {
+  /** Test-only (npm run eval:agent): approve every approval and answer questions with the first option. Never set by the HTTP server. */
+  autoApprove?: boolean;
+}
+
+export class RunManager {
+  readonly bus = new EventEmitter();
+  private live = new Map<string, Live>();
+
+  constructor(private store: Store, private tf: TrueForgeClient, private cfg: Config, private opts: RunnerOptions = {}) {
+    this.bus.setMaxListeners(100);
+  }
+
+  sessionUrl(sessionId: string): string {
+    return `${this.cfg.trueforgeUiUrl}/sessions/${sessionId}`;
+  }
+
+  /** Persist and broadcast one event. */
+  record(runId: string, type: string, payload: unknown): void {
+    const seq = this.store.addEvent(runId, type, payload);
+    this.bus.emit(runId, { seq, ts: new Date().toISOString(), type, payload } satisfies BusEvent);
+  }
+
+  private setStatus(runId: string, status: RunStatus, extra: Partial<Parameters<Store['updateRun']>[1]> = {}): void {
+    const done = status === 'completed' || status === 'failed' || status === 'cancelled';
+    this.store.updateRun(runId, { status, ...(done ? { finished_at: new Date().toISOString() } : {}), ...extra });
+    this.record(runId, 'prg.status', { status, ...extra });
+  }
+
+  isLive(runId: string): boolean {
+    return this.live.has(runId);
+  }
+
+  /** Start in the background; resolves when the run ends (used by the CLI / eval). */
+  start(runId: string): Promise<void> {
+    return this.execute(runId).catch((err: unknown) => {
+      this.setStatus(runId, 'failed', { error: err instanceof Error ? err.message : String(err) });
+    });
+  }
+
+  private async execute(runId: string): Promise<void> {
+    const run = this.store.getRun(runId);
+    if (!run) throw new Error(`run ${runId} not found`);
+    const live: Live = { abort: new AbortController(), sessionId: '', turnId: '', cancelled: false, usageBase: { input: 0, cached: 0, output: 0 },
+      headers: { 'x-tfg-mcp-headers': JSON.stringify({ 'ap-mcp': { 'X-Run-Token': run.run_token }, 'bank-mock': { 'X-Run-Token': run.run_token } }) } };
+    this.live.set(runId, live);
+    const input = `${run.instruction}\n\n(Run ${runId}: the input files are already uploaded. Start with load_inputs.)`;
+    try {
+      const { value } = await withFallback([this.cfg.model, ...this.cfg.fallbackModels], async (model) => {
+        const buffer = new MessageBuffer();
+        // Primary model: session bound to the registry agent (listed under it in TrueForge).
+        // Fallback: a fresh session with the same spec inline and the fallback model.
+        const sessionId = model === this.cfg.model
+          ? await this.tf.createSession({ name: this.cfg.agentName }, { prg_run_id: runId })
+          : await this.tf.createSession({ spec: renderAgentSpec(model).spec }, { prg_run_id: runId });
+        live.sessionId = sessionId;
+        this.store.updateRun(runId, { trueforge_session_id: sessionId, model });
+        this.record(runId, 'prg.session', { session_id: sessionId, model, url: this.sessionUrl(sessionId) });
+        const terminal = await this.tf.streamTurn(sessionId, input, (e, turnId) => this.onEvent(runId, live, buffer, e, turnId), { signal: live.abort.signal, headers: live.headers });
+        if (terminal.status === 'error') throw new AttemptFailed(terminal.message ?? 'turn failed', /\((\d{3})\)/.exec(terminal.message ?? '')?.[1] ? Number(/\((\d{3})\)/.exec(terminal.message ?? '')?.[1]) : undefined);
+        return terminal;
+      }, {
+        shouldStop: () => live.cancelled,
+        onFailure: (f) => {
+          this.record(runId, 'prg.attempt_failed', f);
+          const r = this.store.getRun(runId);
+          if (r) live.usageBase = { input: r.input_tokens, cached: r.cache_read_tokens, output: r.output_tokens };
+        },
+      });
+      if (live.cancelled || value.status === 'cancelled') { this.setStatus(runId, 'cancelled'); return; }
+      this.finishSummary(runId);
+      this.setStatus(runId, 'completed');
+    } catch (err) {
+      if (live.cancelled) { this.setStatus(runId, 'cancelled'); return; }
+      throw err;
+    } finally {
+      this.live.delete(runId);
+    }
+  }
+
+  /** If the agent never got a summary through validate_draft, keep its last message, marked unvalidated. */
+  private finishSummary(runId: string): void {
+    const run = this.store.getRun(runId);
+    if (run?.summary_json) return;
+    const last = [...this.store.events(runId)].reverse().find((e) => e.type === 'turn.done');
+    const text = (last?.payload as { state?: { output?: { content?: unknown } } } | undefined)?.state?.output?.content;
+    if (typeof text === 'string' && text.trim()) this.store.updateRun(runId, { summary_json: JSON.stringify({ text, validated: false }) });
+  }
+
+  private async onEvent(runId: string, live: Live, buffer: MessageBuffer, e: WireEvent, turnId: string): Promise<void> {
+    live.turnId = turnId || live.turnId;
+    this.store.updateRun(runId, { turn_id: live.turnId });
+    buffer.feed(e);
+    this.record(runId, e.type, e);
+
+    const metrics = (e.state as { metrics?: Record<string, number> } | undefined)?.metrics;
+    if ((e.type === 'turn.update' || e.type === 'turn.done') && metrics) {
+      const t = {
+        input: live.usageBase.input + (metrics.total_input_tokens ?? 0),
+        cached: live.usageBase.cached + (metrics.total_cache_read_tokens ?? 0),
+        output: live.usageBase.output + (metrics.total_output_tokens ?? 0),
+      };
+      this.store.updateRun(runId, { input_tokens: t.input, cache_read_tokens: t.cached, output_tokens: t.output, cost_usd: costUsd(t) });
+      this.record(runId, 'prg.usage', { ...t, cost_usd: costUsd(t) });
+    }
+
+    if (e.type === 'tool.response') {
+      const call = buffer.findCall(String(e.tool_call_id ?? ''));
+      if (call?.name === 'run_checks') {
+        const results = this.store.latestResults<Results>(runId);
+        if (results) this.record(runId, 'prg.results', results);
+      }
+      if (call?.name === 'save_investigator_note') this.record(runId, 'prg.notes', this.store.notes(runId));
+      if (call?.name === 'release_payment_batch' || call?.name === 'send_vendor_verification_request') {
+        this.record(runId, 'prg.receipts', { payments: this.store.payments(runId), verification_requests: this.store.verificationRequests(runId) });
+      }
+    }
+
+    if (e.type === 'tool.approval_required' || e.type === 'tool.response_required') {
+      for (const ref of e.tool_calls ?? []) {
+        const call = buffer.findCall(ref.id) ?? (await this.fetchCall(live.sessionId, live.turnId, ref.id));
+        const threadId = e.thread_id ?? 'main';
+        if (e.type === 'tool.approval_required') {
+          const approvalId = `${runId.slice(0, 8)}-${ref.id}`;
+          this.store.addApproval({ id: approvalId, run_id: runId, turn_id: live.turnId, thread_id: threadId, tool_call_id: ref.id, tool: call?.name ?? 'unknown', args_json: JSON.stringify(call?.args ?? {}) });
+          this.record(runId, 'prg.approval', { approval_id: approvalId, tool: call?.name ?? 'unknown', args: call?.args ?? {}, thread_id: threadId });
+          this.setStatus(runId, 'waiting_approval');
+          if (this.opts.autoApprove) await this.decide(runId, approvalId, true, 'auto-approved (test mode)');
+        } else {
+          const args = (call?.args ?? {}) as { question?: string; options?: unknown[] };
+          this.record(runId, 'prg.question', { call_id: ref.id, thread_id: threadId, question: args.question ?? '', options: args.options ?? [] });
+          this.setStatus(runId, 'waiting_input');
+          if (this.opts.autoApprove) await this.answer(runId, ref.id, String((args.options ?? [])[0] ?? 'ok'), threadId);
+        }
+      }
+    }
+    if (e.type === 'turn.update' && e.state?.status === 'running') {
+      const run = this.store.getRun(runId);
+      if (run && (run.status === 'waiting_approval' || run.status === 'waiting_input')) this.setStatus(runId, 'running');
+    }
+  }
+
+  /** Fallback when the call was not assembled from the stream: read the turn's stored events. */
+  private async fetchCall(sessionId: string, turnId: string, toolCallId: string): Promise<{ name: string; args: Record<string, unknown> } | undefined> {
+    const buffer = new MessageBuffer();
+    let cursor = '';
+    for (let page = 0; page < 20; page++) {
+      const res = await this.tf.request('GET', `/api/v1/sessions/${sessionId}/turns/${turnId}/events?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+      const body = (await res.json()) as { data: Array<{ event?: WireEvent } & WireEvent>; pagination?: { next_cursor?: string | null } };
+      body.data.forEach((x) => buffer.feed(x.event ?? x));
+      const found = buffer.findCall(toolCallId);
+      if (found) return found;
+      cursor = body.pagination?.next_cursor ?? '';
+      if (!cursor) break;
+    }
+    return undefined;
+  }
+
+  async decide(runId: string, approvalId: string, approve: boolean, reason = ''): Promise<void> {
+    const a = this.store.getApproval(approvalId);
+    if (!a || a.run_id !== runId) throw new Error('approval not found');
+    if (!this.store.decideApproval(approvalId, approve ? 'approved' : 'rejected')) throw new Error(`approval already ${a.status}`);
+    const live = this.live.get(runId);
+    const run = this.store.getRun(runId);
+    this.record(runId, 'prg.approval_decided', { approval_id: approvalId, decision: approve ? 'approved' : 'rejected', reason });
+    if (!live || !run?.trueforge_session_id) throw new Error('run is no longer live');
+    await this.tf.answerApproval(run.trueforge_session_id, a.turn_id, a.thread_id, a.tool_call_id, approve, reason || 'Rejected by the reviewer.', live.headers);
+  }
+
+  async answer(runId: string, callId: string, text: string, threadId = 'main'): Promise<void> {
+    const live = this.live.get(runId);
+    const run = this.store.getRun(runId);
+    if (!live || !run?.trueforge_session_id) throw new Error('run is no longer live');
+    this.record(runId, 'prg.answer', { call_id: callId, answer: text });
+    await this.tf.answerQuestion(run.trueforge_session_id, live.turnId, threadId, callId, text, live.headers);
+  }
+
+  async cancel(runId: string): Promise<void> {
+    const live = this.live.get(runId);
+    // Reject pending approvals so nothing can be paid after a cancel.
+    for (const a of this.store.approvals(runId).filter((x) => x.status === 'pending')) this.store.decideApproval(a.id, 'rejected');
+    if (!live) return;
+    live.cancelled = true;
+    if (live.sessionId) await this.tf.cancel(live.sessionId).catch(() => undefined);
+    live.abort.abort();
+  }
+}

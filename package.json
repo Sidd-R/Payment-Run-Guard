@@ -13,9 +13,11 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test:unit": "vitest run packages/engine",
-    "test:integration": "vitest run packages/mcp",
+    "test:integration": "vitest run packages/mcp apps/server",
     "gen": "tsx scripts/gen.ts",
-    "eval": "tsx scripts/eval.ts"
+    "eval": "tsx scripts/eval.ts",
+    "eval:agent": "tsx scripts/eval-agent.ts",
+    "trueforge": "tsx scripts/trueforge.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
@@ -24,5 +26,8 @@
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.75.0",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
   }
 }

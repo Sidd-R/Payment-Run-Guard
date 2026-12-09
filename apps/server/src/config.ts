@@ -1,0 +1,41 @@
+/**
+ * All runtime configuration in one place. Switching from local TrueForge +
+ * Muse to the TrueFoundry AI Gateway only changes values here (via .env):
+ * the model id, the fallback, and the per-million-token prices.
+ */
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+if (existsSync(join(ROOT, '.env'))) process.loadEnvFile(join(ROOT, '.env'));
+
+const num = (v: string | undefined, d: number): number => (v !== undefined && v !== '' && !Number.isNaN(Number(v)) ? Number(v) : d);
+
+export const config = {
+  trueforgeUrl: (process.env.TRUEFORGE_BASE_URL ?? 'http://localhost:8790').replace(/\/$/, ''),
+  /** Public URL for "Open in TrueForge" links (defaults to the API URL). */
+  trueforgeUiUrl: (process.env.TRUEFORGE_UI_URL ?? process.env.TRUEFORGE_BASE_URL ?? 'http://localhost:8790').replace(/\/$/, ''),
+  model: process.env.PRG_MODEL ?? 'muse/muse-spark-1-3-contributor',
+  fallbackModels: (process.env.PRG_FALLBACK_MODELS ?? 'muse/muse-spark-1-3').split(',').map((s) => s.trim()).filter(Boolean),
+  /** USD per million tokens, for the cost column. TrueForge reports tokens, not dollars. */
+  price: {
+    input: num(process.env.PRG_PRICE_INPUT_PER_MTOK, 0),
+    cachedInput: num(process.env.PRG_PRICE_CACHED_INPUT_PER_MTOK, 0),
+    output: num(process.env.PRG_PRICE_OUTPUT_PER_MTOK, 0),
+  },
+  apiPort: num(process.env.PRG_API_PORT, 8787),
+  mcpPort: num(process.env.PRG_MCP_PORT, 8788),
+  dataDir: resolve(ROOT, process.env.PRG_DATA_DIR ?? 'data'),
+  agentName: 'payment-run-guard',
+};
+
+export type Config = typeof config;
+
+export const STANDARD_INSTRUCTION =
+  'Review this payment batch before release. Hold anything unsafe, explain every hold with its source rows, and release only the clean payments after my approval.';
+
+export function costUsd(t: { input: number; cached: number; output: number }, price = config.price): number {
+  const fresh = Math.max(0, t.input - t.cached);
+  return (fresh * price.input + t.cached * price.cachedInput + t.output * price.output) / 1_000_000;
+}
