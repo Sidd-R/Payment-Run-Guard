@@ -1,0 +1,190 @@
+/** SQLite store shared by the API server and the MCP tools (one process, one file). */
+import Database from 'better-sqlite3';
+
+export type RunStatus = 'running' | 'waiting_approval' | 'waiting_input' | 'completed' | 'failed' | 'cancelled';
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'used';
+
+export interface RunRow {
+  id: string;
+  created_at: string;
+  finished_at: string | null;
+  status: RunStatus;
+  instruction: string;
+  input_name: string;
+  run_token: string;
+  trueforge_session_id: string | null;
+  turn_id: string | null;
+  model: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cost_usd: number;
+  summary_json: string | null;
+  error: string | null;
+}
+
+export interface ApprovalRow {
+  id: string;
+  run_id: string;
+  turn_id: string;
+  thread_id: string;
+  tool_call_id: string;
+  tool: string;
+  args_json: string;
+  status: ApprovalStatus;
+  created_at: string;
+  decided_at: string | null;
+}
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS runs (
+  id TEXT PRIMARY KEY, created_at TEXT NOT NULL, finished_at TEXT, status TEXT NOT NULL,
+  instruction TEXT NOT NULL, input_name TEXT NOT NULL, run_token TEXT NOT NULL UNIQUE,
+  trueforge_session_id TEXT, turn_id TEXT, model TEXT,
+  input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+  cost_usd REAL NOT NULL DEFAULT 0, summary_json TEXT, error TEXT
+);
+CREATE TABLE IF NOT EXISTS run_files (
+  run_id TEXT NOT NULL, kind TEXT NOT NULL, filename TEXT NOT NULL, sha256 TEXT NOT NULL, path TEXT NOT NULL,
+  PRIMARY KEY (run_id, filename)
+);
+CREATE TABLE IF NOT EXISTS run_events (
+  run_id TEXT NOT NULL, seq INTEGER NOT NULL, ts TEXT NOT NULL, type TEXT NOT NULL, payload_json TEXT NOT NULL,
+  PRIMARY KEY (run_id, seq)
+);
+CREATE TABLE IF NOT EXISTS approvals (
+  id TEXT PRIMARY KEY, run_id TEXT NOT NULL, turn_id TEXT NOT NULL, thread_id TEXT NOT NULL, tool_call_id TEXT NOT NULL,
+  tool TEXT NOT NULL, args_json TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, decided_at TEXT
+);
+CREATE TABLE IF NOT EXISTS check_results (
+  run_id TEXT NOT NULL, seq INTEGER NOT NULL, created_at TEXT NOT NULL, results_json TEXT NOT NULL, PRIMARY KEY (run_id, seq)
+);
+CREATE TABLE IF NOT EXISTS investigator_notes (
+  run_id TEXT NOT NULL, vendor_id TEXT NOT NULL, note TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (run_id, vendor_id)
+);
+CREATE TABLE IF NOT EXISTS mock_payments (
+  receipt_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, batch_id TEXT NOT NULL, line_no INTEGER NOT NULL, vendor_id TEXT NOT NULL,
+  amount_paise INTEGER NOT NULL, bank_account TEXT NOT NULL, ifsc TEXT NOT NULL, approval_id TEXT NOT NULL, created_at TEXT NOT NULL,
+  UNIQUE (run_id, line_no)
+);
+CREATE TABLE IF NOT EXISTS mock_verification_requests (
+  id TEXT PRIMARY KEY, run_id TEXT NOT NULL, vendor_id TEXT NOT NULL, to_domain TEXT NOT NULL, message TEXT NOT NULL,
+  approval_id TEXT NOT NULL, created_at TEXT NOT NULL
+);
+`;
+
+const now = (): string => new Date().toISOString();
+
+/** Stable JSON for argument comparison (sorted keys; number arrays sorted). */
+export function canonicalArgs(args: unknown): string {
+  const norm = (v: unknown): unknown => {
+    if (Array.isArray(v)) {
+      const items = v.map(norm);
+      return items.every((x) => typeof x === 'number') ? [...(items as number[])].sort((a, b) => a - b) : items;
+    }
+    if (v && typeof v === 'object') {
+      return Object.fromEntries(Object.keys(v).sort().map((k) => [k, norm((v as Record<string, unknown>)[k])]));
+    }
+    return v;
+  };
+  return JSON.stringify(norm(args));
+}
+
+export class Store {
+  readonly db: Database.Database;
+
+  constructor(file: string) {
+    this.db = new Database(file);
+    this.db.pragma('journal_mode = WAL');
+    this.db.exec(SCHEMA);
+  }
+
+  // ---- runs ----
+  createRun(r: Pick<RunRow, 'id' | 'instruction' | 'input_name' | 'run_token' | 'model'>): void {
+    this.db.prepare(`INSERT INTO runs (id, created_at, status, instruction, input_name, run_token, model) VALUES (?, ?, 'running', ?, ?, ?, ?)`)
+      .run(r.id, now(), r.instruction, r.input_name, r.run_token, r.model);
+  }
+  getRun(id: string): RunRow | undefined {
+    return this.db.prepare('SELECT * FROM runs WHERE id = ?').get(id) as RunRow | undefined;
+  }
+  runByToken(token: string): RunRow | undefined {
+    return token ? (this.db.prepare('SELECT * FROM runs WHERE run_token = ?').get(token) as RunRow | undefined) : undefined;
+  }
+  listRuns(): RunRow[] {
+    return this.db.prepare('SELECT * FROM runs ORDER BY created_at DESC').all() as RunRow[];
+  }
+  updateRun(id: string, patch: Partial<Omit<RunRow, 'id'>>): void {
+    const keys = Object.keys(patch);
+    if (!keys.length) return;
+    this.db.prepare(`UPDATE runs SET ${keys.map((k) => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({ ...patch, id });
+  }
+
+  // ---- files ----
+  addFile(runId: string, kind: string, filename: string, sha256: string, path: string): void {
+    this.db.prepare('INSERT OR REPLACE INTO run_files VALUES (?, ?, ?, ?, ?)').run(runId, kind, filename, sha256, path);
+  }
+  files(runId: string): Array<{ kind: string; filename: string; sha256: string; path: string }> {
+    return this.db.prepare('SELECT kind, filename, sha256, path FROM run_files WHERE run_id = ? ORDER BY filename').all(runId) as never;
+  }
+
+  // ---- events ----
+  addEvent(runId: string, type: string, payload: unknown): number {
+    const row = this.db.prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM run_events WHERE run_id = ?').get(runId) as { seq: number };
+    this.db.prepare('INSERT INTO run_events VALUES (?, ?, ?, ?, ?)').run(runId, row.seq, now(), type, JSON.stringify(payload));
+    return row.seq;
+  }
+  events(runId: string, afterSeq = 0): Array<{ seq: number; ts: string; type: string; payload: unknown }> {
+    return (this.db.prepare('SELECT seq, ts, type, payload_json FROM run_events WHERE run_id = ? AND seq > ? ORDER BY seq').all(runId, afterSeq) as Array<{ seq: number; ts: string; type: string; payload_json: string }>)
+      .map((e) => ({ seq: e.seq, ts: e.ts, type: e.type, payload: JSON.parse(e.payload_json) as unknown }));
+  }
+
+  // ---- approvals ----
+  addApproval(a: Omit<ApprovalRow, 'status' | 'created_at' | 'decided_at'>): void {
+    this.db.prepare(`INSERT OR IGNORE INTO approvals (id, run_id, turn_id, thread_id, tool_call_id, tool, args_json, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`)
+      .run(a.id, a.run_id, a.turn_id, a.thread_id, a.tool_call_id, a.tool, a.args_json, now());
+  }
+  approvals(runId: string): ApprovalRow[] {
+    return this.db.prepare('SELECT * FROM approvals WHERE run_id = ? ORDER BY created_at').all(runId) as ApprovalRow[];
+  }
+  getApproval(id: string): ApprovalRow | undefined {
+    return this.db.prepare('SELECT * FROM approvals WHERE id = ?').get(id) as ApprovalRow | undefined;
+  }
+  decideApproval(id: string, status: 'approved' | 'rejected'): boolean {
+    return this.db.prepare(`UPDATE approvals SET status = ?, decided_at = ? WHERE id = ? AND status = 'pending'`).run(status, now(), id).changes === 1;
+  }
+  /** Claim an approved, unused approval for exactly this tool call. Returns its id or null. */
+  consumeApproval(runId: string, tool: string, args: unknown): string | null {
+    const canon = canonicalArgs(args);
+    const rows = this.db.prepare(`SELECT * FROM approvals WHERE run_id = ? AND tool = ? AND status = 'approved'`).all(runId, tool) as ApprovalRow[];
+    const match = rows.find((r) => canonicalArgs(JSON.parse(r.args_json)) === canon);
+    if (!match) return null;
+    const ok = this.db.prepare(`UPDATE approvals SET status = 'used' WHERE id = ? AND status = 'approved'`).run(match.id).changes === 1;
+    return ok ? match.id : null;
+  }
+
+  // ---- check results / notes ----
+  saveResults(runId: string, results: unknown): number {
+    const row = this.db.prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM check_results WHERE run_id = ?').get(runId) as { seq: number };
+    this.db.prepare('INSERT INTO check_results VALUES (?, ?, ?, ?)').run(runId, row.seq, now(), JSON.stringify(results));
+    return row.seq;
+  }
+  latestResults<T>(runId: string): T | undefined {
+    const row = this.db.prepare('SELECT results_json FROM check_results WHERE run_id = ? ORDER BY seq DESC LIMIT 1').get(runId) as { results_json: string } | undefined;
+    return row ? (JSON.parse(row.results_json) as T) : undefined;
+  }
+  saveNote(runId: string, vendorId: string, note: string): void {
+    this.db.prepare('INSERT OR REPLACE INTO investigator_notes VALUES (?, ?, ?, ?)').run(runId, vendorId, note, now());
+  }
+  notes(runId: string): Record<string, string> {
+    const rows = this.db.prepare('SELECT vendor_id, note FROM investigator_notes WHERE run_id = ?').all(runId) as Array<{ vendor_id: string; note: string }>;
+    return Object.fromEntries(rows.map((r) => [r.vendor_id, r.note]));
+  }
+
+  // ---- mock bank ----
+  payments(runId: string): Array<{ receipt_id: string; line_no: number; vendor_id: string; amount_paise: number; created_at: string }> {
+    return this.db.prepare('SELECT receipt_id, line_no, vendor_id, amount_paise, created_at FROM mock_payments WHERE run_id = ? ORDER BY line_no').all(runId) as never;
+  }
+  verificationRequests(runId: string): Array<{ id: string; vendor_id: string; to_domain: string; message: string; created_at: string }> {
+    return this.db.prepare('SELECT id, vendor_id, to_domain, message, created_at FROM mock_verification_requests WHERE run_id = ? ORDER BY created_at').all(runId) as never;
+  }
+}

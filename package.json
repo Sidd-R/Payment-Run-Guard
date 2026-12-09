@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test:unit": "vitest run packages/engine",
+    "test:integration": "vitest run packages/mcp",
     "gen": "tsx scripts/gen.ts",
     "eval": "tsx scripts/eval.ts"
   },
