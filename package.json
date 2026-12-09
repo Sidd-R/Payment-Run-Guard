@@ -12,12 +12,13 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test:unit": "vitest run packages/engine",
+    "test:unit": "vitest run packages/engine packages/trueforge",
     "test:integration": "vitest run packages/mcp apps/server",
     "gen": "tsx scripts/gen.ts",
     "eval": "tsx scripts/eval.ts",
     "eval:agent": "tsx scripts/eval-agent.ts",
-    "trueforge": "tsx scripts/trueforge.ts"
+    "trueforge": "tsx scripts/trueforge.ts",
+    "server": "tsx apps/server/src/main.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
