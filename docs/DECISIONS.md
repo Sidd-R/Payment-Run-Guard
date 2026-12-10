@@ -15,4 +15,4 @@ Decisions taken while building autonomously (user asked to decide and report at 
 11. **Subagent:** TrueForge has no named-subagent spec, so `agents/vendor-investigator.md` holds the subagent instructions; the main agent passes them to the built-in `create_sub_agent` (one per flagged vendor, in parallel). Subagents only get read-only tools by instruction and cannot change outcomes (outcomes are computed by code).
 12. **Run scoping:** MCP servers use one static bearer token (registered in TrueForge) plus a per-run `X-Run-Token` sent via `x-tfg-mcp-headers` on each turn (verified by spike). Tools resolve the run from that token, never from model-supplied ids, so one run can never touch another run's data.
 13. **Approval enforcement:** when TrueForge pauses, the server records an `approvals` row with the tool name and exact arguments. The mock bank only writes if an approved, unused row with the same tool + canonical arguments exists, and marks it used.
-14. **Ports:** API 8787, MCP 8788 (127.0.0.1 only), TrueForge 8790, Vite dev 5173.
+14. **Ports:** API 8795 (8787 is used by another local project), MCP 8788 (127.0.0.1 only), TrueForge 8790, Vite dev 5173.

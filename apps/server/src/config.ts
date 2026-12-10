@@ -24,7 +24,7 @@ export const config = {
     cachedInput: num(process.env.PRG_PRICE_CACHED_INPUT_PER_MTOK, 0),
     output: num(process.env.PRG_PRICE_OUTPUT_PER_MTOK, 0),
   },
-  apiPort: num(process.env.PRG_API_PORT, 8787),
+  apiPort: num(process.env.PRG_API_PORT, 8795),
   mcpPort: num(process.env.PRG_MCP_PORT, 8788),
   dataDir: resolve(ROOT, process.env.PRG_DATA_DIR ?? 'data'),
   agentName: 'payment-run-guard',

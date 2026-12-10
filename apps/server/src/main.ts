@@ -12,6 +12,10 @@ for (const r of store.listRuns().filter((x) => ['running', 'waiting_approval', '
 }
 
 const app = createApp({ store, runner, tf, cfg: config, mcpUrl: wiring.mcp.urlFor('ap-mcp') });
-app.listen(config.apiPort, '127.0.0.1', () => {
+app.listen(config.apiPort, '127.0.0.1', (err?: Error) => {
+  if (err) {
+    console.error(`Cannot listen on 127.0.0.1:${config.apiPort}: ${err.message}. Set PRG_API_PORT in .env to a free port.`);
+    process.exit(1);
+  }
   console.log(`Payment Run Guard API on http://127.0.0.1:${config.apiPort}`);
 });
