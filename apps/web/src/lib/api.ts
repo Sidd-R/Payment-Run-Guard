@@ -1,0 +1,90 @@
+import type { Results } from '@prg/engine';
+
+export type RunStatus = 'running' | 'waiting_approval' | 'waiting_input' | 'completed' | 'failed' | 'cancelled';
+
+export interface Run {
+  id: string;
+  created_at: string;
+  finished_at: string | null;
+  status: RunStatus;
+  instruction: string;
+  input_name: string;
+  trueforge_session_id: string | null;
+  trueforge_url: string | null;
+  model: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cost_usd: number;
+  summary: { text: string; validated?: boolean } | null;
+  error: string | null;
+}
+
+export interface RunListItem extends Run {
+  headline: (Results['headline'] & { stop: { difference: number } | null }) | null;
+}
+
+export interface Approval {
+  id: string;
+  tool: string;
+  args: Record<string, unknown>;
+  status: 'pending' | 'approved' | 'rejected' | 'used';
+  created_at: string;
+  decided_at: string | null;
+}
+
+export interface Payment { receipt_id: string; line_no: number; vendor_id: string; amount_paise: number; created_at: string }
+export interface VerificationRequest { id: string; vendor_id: string; to_domain: string; message: string; created_at: string }
+
+export interface RunDetail {
+  run: Run;
+  live: boolean;
+  files: Array<{ kind: string; filename: string; sha256: string }>;
+  results: Results | null;
+  notes: Record<string, string>;
+  approvals: Approval[];
+  payments: Payment[];
+  verification_requests: VerificationRequest[];
+}
+
+export interface BusEvent {
+  seq: number;
+  ts: string;
+  type: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- raw TrueForge event payloads
+  payload: Record<string, any>;
+}
+
+export interface Issue { file: string; row?: number; column?: string; message: string }
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number, readonly issues: Issue[] = []) {
+    super(message);
+  }
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, init);
+  const body = (await res.json().catch(() => ({}))) as { error?: string; issues?: Issue[] };
+  if (!res.ok) throw new ApiError(body.error ?? `Request failed (${res.status})`, res.status, body.issues);
+  return body as T;
+}
+
+const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+export const api = {
+  health: () => call<{ server: string; trueforge: string; mcp: string; model: string; trueforge_url: string }>('/api/health'),
+  samples: () => call<{ samples: Array<{ name: string; description: string }> }>('/api/samples'),
+  sampleFiles: (name: string) => call<{ files: Record<string, string> }>(`/api/samples/${name}/files`),
+  runs: () => call<{ runs: RunListItem[] }>('/api/runs'),
+  run: (id: string) => call<RunDetail>(`/api/runs/${id}`),
+  file: async (id: string, name: string): Promise<string> => {
+    const res = await fetch(`/api/runs/${id}/file?name=${encodeURIComponent(name)}`);
+    if (!res.ok) throw new ApiError(`Could not load ${name}`, res.status);
+    return res.text();
+  },
+  startRun: (form: FormData) => call<{ id: string }>('/api/runs', { method: 'POST', body: form }),
+  decide: (id: string, approvalId: string, decision: 'approve' | 'reject', reason?: string) => call(`/api/runs/${id}/approvals/${approvalId}`, json({ decision, reason })),
+  answer: (id: string, callId: string, answer: string, threadId: string) => call(`/api/runs/${id}/questions/${callId}`, json({ answer, thread_id: threadId })),
+  cancel: (id: string) => call(`/api/runs/${id}/cancel`, { method: 'POST' }),
+};

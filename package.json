@@ -18,7 +18,11 @@
     "eval": "tsx scripts/eval.ts",
     "eval:agent": "tsx scripts/eval-agent.ts",
     "trueforge": "tsx scripts/trueforge.ts",
-    "server": "tsx apps/server/src/main.ts"
+    "server": "tsx apps/server/src/main.ts",
+    "build": "npm run -w @prg/web build",
+    "dev:web": "npm run -w @prg/web dev",
+    "start": "npm run build && npm run server",
+    "validate": "npm run typecheck && npm run lint && npm run build && npm run test:unit && npm run test:integration && npm run eval"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

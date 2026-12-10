@@ -1,0 +1,66 @@
+import { useState } from 'react';
+import { ShieldCheck } from 'lucide-react';
+import type { Results } from '@prg/engine';
+import { Button } from '@/components/ui/button';
+import type { Approval } from '@/lib/api';
+import { formatInr } from '@/lib/format';
+
+/** The TrueForge approval pause, with a readable preview of exactly what the tool will do. */
+export function ApprovalCard({ approval, results, onDecide }: { approval: Approval; results: Results | null; onDecide: (decision: 'approve' | 'reject') => Promise<void> }) {
+  const [busy, setBusy] = useState<'' | 'approve' | 'reject'>('');
+  const decide = async (d: 'approve' | 'reject') => { setBusy(d); await onDecide(d).finally(() => setBusy('')); };
+  const release = approval.tool === 'release_payment_batch';
+  const lineNos = release ? ((approval.args.line_nos as number[] | undefined) ?? []) : [];
+  const lines = lineNos.map((n) => results?.lines.find((l) => l.line_no === n));
+  const total = lines.reduce((s, l) => s + (l?.amount ?? 0), 0);
+  const blocked = lines.filter((l) => !l || l.outcome !== 'RELEASE');
+
+  return (
+    <section aria-labelledby="approval-title" className="rounded-xl border-2 border-primary bg-card p-5 shadow-md">
+      <div className="flex items-start gap-3">
+        <ShieldCheck className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <h2 id="approval-title" className="font-semibold">
+            {release ? `Release ${lineNos.length} payment${lineNos.length === 1 ? '' : 's'}: ${formatInr(total)}` : `Send a verification request to ${String(approval.args.vendor_id ?? '')}`}
+          </h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">TrueForge paused <span className="font-medium text-foreground">{approval.tool}</span> for your decision. Nothing happens until you approve.</p>
+        </div>
+      </div>
+
+      {release ? (
+        <div className="mt-4 max-h-64 overflow-auto rounded-lg border">
+          <table className="num w-full text-sm">
+            <thead className="sticky top-0 bg-muted text-left text-muted-foreground">
+              <tr><th className="px-3 py-1.5 font-medium">Line</th><th className="px-3 py-1.5 font-medium">Vendor</th><th className="px-3 py-1.5 font-medium">Invoice</th><th className="px-3 py-1.5 text-right font-medium">Amount</th></tr>
+            </thead>
+            <tbody>
+              {lineNos.map((n, i) => {
+                const l = lines[i];
+                return (
+                  <tr key={n} className="border-t">
+                    <td className="px-3 py-1.5">{n}</td>
+                    <td className="px-3 py-1.5">{l?.vendor_name ?? '?'}</td>
+                    <td className="px-3 py-1.5 whitespace-nowrap">{l?.invoice_no ?? '?'}</td>
+                    <td className="px-3 py-1.5 text-right">{l ? formatInr(l.amount) : '?'}</td>
+                  </tr>
+                );
+              })}
+              <tr className="border-t bg-muted/50 font-semibold"><td className="px-3 py-1.5" colSpan={3}>Total</td><td className="px-3 py-1.5 text-right">{formatInr(total)}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="mt-4 rounded-lg border bg-muted/40 p-3 text-sm">
+          <p className="text-muted-foreground">To the vendor's address on file (vendor master), not to the sender of any email:</p>
+          <p className="mt-2 whitespace-pre-wrap">{String(approval.args.message ?? '')}</p>
+        </div>
+      )}
+      {blocked.length > 0 && <p className="mt-3 text-sm font-medium text-hold">{blocked.length} of these lines are not cleared for release; the bank will refuse them.</p>}
+
+      <div className="mt-4 flex gap-2">
+        <Button disabled={busy !== ''} onClick={() => void decide('approve')}>{busy === 'approve' ? 'Approving…' : release ? 'Approve release' : 'Approve and send'}</Button>
+        <Button variant="outline" disabled={busy !== ''} onClick={() => void decide('reject')}>{busy === 'reject' ? 'Rejecting…' : 'Reject'}</Button>
+      </div>
+    </section>
+  );
+}

@@ -1,0 +1,130 @@
+import { ShieldAlert, ShieldCheck } from 'lucide-react';
+import type { Results, SourceRef } from '@prg/engine';
+import type { Payment, VerificationRequest } from '@/lib/api';
+import { formatInr } from '@/lib/format';
+import { CodeChip, OutcomePill } from './Pills';
+import { RefLink } from './SourceSheet';
+
+const ORDER = { STOP: 0, HOLD: 1, REVIEW: 2, RELEASE: 3 } as const;
+
+function Figure({ value, label, tone }: { value: string; label: string; tone: 'release' | 'hold' | 'review' }) {
+  const color = { release: 'text-release', hold: 'text-hold', review: 'text-review' }[tone];
+  return (
+    <div className="min-w-0">
+      <p className={`num text-2xl font-semibold tracking-tight lg:text-3xl ${color}`}>{value}</p>
+      <p className="mt-1 text-sm text-muted-foreground">{label}</p>
+    </div>
+  );
+}
+
+export function ResultPanel({ results, summary, notes, payments, verifications, onOpen }: {
+  results: Results;
+  summary: { text: string; validated?: boolean } | null;
+  notes: Record<string, string>;
+  payments: Payment[];
+  verifications: VerificationRequest[];
+  onOpen: (r: SourceRef) => void;
+}) {
+  const h = results.headline;
+  const paid = new Map(payments.map((p) => [p.line_no, p]));
+  const paidTotal = payments.reduce((s, p) => s + p.amount_paise, 0);
+  const lines = [...results.lines].sort((a, b) => ORDER[a.outcome] - ORDER[b.outcome] || a.line_no - b.line_no);
+
+  return (
+    <div className="space-y-6">
+      {results.stop ? (
+        <section className="rounded-xl border-2 border-stop bg-card p-5">
+          <p className="flex items-center gap-2 text-sm font-medium"><ShieldAlert className="size-4" aria-hidden />Run stopped (C1). Nothing was released.</p>
+          <p className="num mt-2 text-3xl font-semibold tracking-tight">Control total off by {formatInr(Math.abs(results.stop.difference))}</p>
+          <p className="mt-2 max-w-[70ch] text-sm text-muted-foreground">{results.stop.reason}</p>
+          <p className="mt-2 flex flex-wrap gap-3">{results.stop.refs.map((r, i) => <RefLink key={i} r={r} onOpen={onOpen} />)}</p>
+        </section>
+      ) : (
+        <section aria-label="Verdict" className="grid grid-cols-1 gap-5 rounded-xl border bg-card p-5 sm:grid-cols-3">
+          <Figure tone="hold" value={formatInr(h.hold.amount)} label={`Held ${h.hold.count} line${h.hold.count === 1 ? '' : 's'} · protected`} />
+          <Figure tone="review" value={String(h.review.count)} label={`Review ${h.review.count === 1 ? 'line' : 'lines'} · ${formatInr(h.review.amount)}`} />
+          <Figure tone="release" value={formatInr(payments.length ? paidTotal : h.release.amount)}
+            label={payments.length ? `Released ${payments.length} line${payments.length === 1 ? '' : 's'}` : `Release ${h.release.count} line${h.release.count === 1 ? '' : 's'} after approval`} />
+        </section>
+      )}
+
+      {summary && (
+        <section aria-labelledby="summary-title" className="rounded-xl border bg-card p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="summary-title" className="font-semibold">Agent summary</h2>
+            {summary.validated === false
+              ? <span className="text-xs text-review">Not checked by validate_draft</span>
+              : <span className="flex items-center gap-1 text-xs text-release"><ShieldCheck className="size-3.5" aria-hidden />Every figure traced to the results</span>}
+          </div>
+          <p className="mt-3 max-w-[80ch] text-sm leading-relaxed whitespace-pre-wrap">{summary.text}</p>
+        </section>
+      )}
+
+      <section aria-labelledby="lines-title">
+        <h2 id="lines-title" className="font-semibold">Payment lines</h2>
+        <div className="mt-2 overflow-x-auto rounded-xl border bg-card">
+          <table className="w-full text-sm">
+            <thead className="border-b text-left text-muted-foreground">
+              <tr>{['Line', 'Vendor and invoice', 'Amount', 'Outcome', 'Reason and sources'].map((c) => <th key={c} className={`px-3 py-2 font-medium ${c === 'Amount' ? 'text-right' : ''}`}>{c}</th>)}</tr>
+            </thead>
+            <tbody>
+              {lines.map((l) => {
+                const note = notes[l.vendor_id];
+                const flagged = l.outcome === 'HOLD' || l.outcome === 'REVIEW';
+                const receipt = paid.get(l.line_no);
+                return (
+                  <tr key={l.line_no} className="border-b align-top last:border-0">
+                    <td className="num px-3 py-3">
+                      <span className="font-semibold">{l.line_no}</span>
+                      <span className="block"><RefLink r={{ file: 'payment_batch.csv', row: l.row }} onOpen={onOpen} /></span>
+                    </td>
+                    <td className="px-3 py-3">
+                      <span className="font-medium">{l.vendor_name || l.vendor_id}</span>
+                      <span className="num block text-xs whitespace-nowrap text-muted-foreground">{l.vendor_id} · {l.invoice_no}</span>
+                    </td>
+                    <td className="num px-3 py-3 text-right font-medium whitespace-nowrap">{formatInr(l.amount)}</td>
+                    <td className="px-3 py-3">
+                      <OutcomePill outcome={l.outcome} />
+                      {l.codes.length > 0 && <span className="mt-1.5 flex flex-wrap gap-1">{l.codes.map((c) => <CodeChip key={c} code={c} />)}</span>}
+                    </td>
+                    <td className="min-w-[28ch] px-3 py-3">
+                      {flagged ? (
+                        <ul className="space-y-2">
+                          {l.hits.map((hit, i) => (
+                            <li key={i}>
+                              <p><span className="font-medium">{hit.code}</span> {hit.reason}</p>
+                              <p className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">{hit.refs.map((r, j) => <RefLink key={j} r={r} onOpen={onOpen} />)}</p>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-muted-foreground">{l.reason}</p>
+                      )}
+                      {l.notes.map((n, i) => <p key={i} className="mt-2 text-xs text-muted-foreground">{n}</p>)}
+                      {note && flagged && <p className="mt-2 rounded-md bg-muted px-2.5 py-1.5 text-xs"><span className="font-medium">Investigator:</span> {note}</p>}
+                      {receipt && <p className="num mt-1 text-xs text-release">Paid · receipt {receipt.receipt_id}</p>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {verifications.length > 0 && (
+        <section aria-labelledby="ver-title" className="rounded-xl border bg-card p-5">
+          <h2 id="ver-title" className="font-semibold">Verification requests sent (mock outbox)</h2>
+          <ul className="mt-3 space-y-3 text-sm">
+            {verifications.map((v) => (
+              <li key={v.id}>
+                <p className="num font-medium">{v.id} to accounts@{v.to_domain} ({v.vendor_id})</p>
+                <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{v.message}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
