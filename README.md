@@ -31,6 +31,16 @@ Then, once only: open TrueForge at http://localhost:8790 → **Settings → Mode
 | `npm run eval:agent [case …]` | Runs cases end to end through TrueForge with approvals auto-approved (test-only constructor option; impossible to enable from the UI or API). Checks outcomes, paid lines, a validated summary and the ask-user on C1; prints score, tokens and cost. Stop `npm start` first: both use the MCP port. |
 | `npm run validate` | Typecheck, lint, web build, unit tests, integration tests and `eval`. |
 
+### Measured (10 Dec 2026, local TrueForge 0.189.0, `muse/muse-spark-1-3-contributor`)
+
+| Check | Result |
+|---|---|
+| `npm run eval` (engine, 14 cases) | 14/14 |
+| `npm run eval:agent` (end to end through TrueForge, 14 cases) | 14/14 |
+| Tokens per run | 22k (C1 stop) to 86k (hard-combo: 4 parallel investigators, 2 approvals); 626k for all 14, about 45k a run |
+| Time per run | 15 s (C1 stop) to 84 s (hard-combo) |
+| Cost | Tokens × the `PRG_PRICE_*` rates in `.env`; shown per run in the UI and summed by `eval:agent`. Muse was used without a price table, so the local runs show $0. |
+
 ## How it works
 
 ```
