@@ -22,7 +22,8 @@
     "build": "npm run -w @prg/web build",
     "dev:web": "npm run -w @prg/web dev",
     "start": "npm run build && npm run server",
-    "validate": "npm run typecheck && npm run lint && npm run build && npm run test:unit && npm run test:integration && npm run eval"
+    "validate": "npm run typecheck && npm run lint && npm run build && npm run test:unit && npm run test:integration && npm run eval",
+    "gateway": "tsx scripts/gateway.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

@@ -35,5 +35,10 @@ export async function syncTrueForge(tf: TrueForgeClient, w: Wiring, cfg: Config)
   await tf.registerMcpServer('ap-mcp', w.mcp.urlFor('ap-mcp'), 'Payment Run Guard: load inputs, run payment controls, read vendor emails, validate drafts.', w.mcpToken);
   await tf.registerMcpServer('bank-mock', w.mcp.urlFor('bank-mock'), 'Mock bank: release payments and send vendor verification requests (approval required).', w.mcpToken);
   const { name, description, spec } = renderAgentSpec(cfg.model);
-  return tf.syncAgent(name, description, spec);
+  try {
+    return await tf.syncAgent(name, description, spec);
+  } catch (err) {
+    if (/Unknown model/.test(String(err))) throw new Error(`PRG_MODEL "${cfg.model}" is not configured in TrueForge. Add it under TrueForge Settings → Models, or set PRG_MODEL in .env to a model listed at ${cfg.trueforgeUrl}/api/v1/models.`, { cause: err });
+    throw err;
+  }
 }

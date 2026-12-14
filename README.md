@@ -13,12 +13,13 @@ Upload four files: `payment_batch.csv` (the lines to pay), `batch_control.json` 
 ```bash
 git clone <this repo> payment-run-guard && cd payment-run-guard
 npm install
-cp .env.example .env
+cp .env.example .env    # then set TFY_GATEWAY_URL and TFY_API_KEY in .env (never committed)
 npm run trueforge        # starts local TrueForge on :8790 if it is not running
+npm run gateway          # registers the TrueFoundry AI Gateway in TrueForge as the "truefoundry" model provider
 npm start                # builds the web app, syncs MCP servers + agent into TrueForge, serves on :8795
 ```
 
-Then, once only: open TrueForge at http://localhost:8790 → **Settings → Models** and add the model provider named in `PRG_MODEL` (API keys go in the TrueForge UI, never in this repo). Open **http://127.0.0.1:8795**, choose **Load sample → hard-1**, and press **Start run**.
+Open **http://127.0.0.1:8795**, choose **Load sample → hard-1**, and press **Start run**.
 
 `npm run trueforge` starts TrueForge with `OUTBOUND_URL_ALLOWED_HOSTS=["127.0.0.1","localhost"]`; without it TrueForge refuses to call MCP servers on localhost. If you start TrueForge yourself, set that variable.
 
@@ -31,15 +32,18 @@ Then, once only: open TrueForge at http://localhost:8790 → **Settings → Mode
 | `npm run eval:agent [case …]` | Runs cases end to end through TrueForge with approvals auto-approved (test-only constructor option; impossible to enable from the UI or API). Checks outcomes, paid lines, a validated summary and the ask-user on C1; prints score, tokens and cost. Stop `npm start` first: both use the MCP port. |
 | `npm run validate` | Typecheck, lint, web build, unit tests, integration tests and `eval`. |
 
-### Measured (10 Dec 2026, local TrueForge 0.189.0, `muse/muse-spark-1-3-contributor`)
+### Measured (14 Dec 2026, local TrueForge 0.189.0, TrueFoundry AI Gateway, `truefoundry/claude-haiku-5-5`)
 
 | Check | Result |
 |---|---|
 | `npm run eval` (engine, 14 cases) | 14/14 |
 | `npm run eval:agent` (end to end through TrueForge, 14 cases) | 14/14 |
-| Tokens per run | 22k (C1 stop) to 86k (hard-combo: 4 parallel investigators, 2 approvals); 626k for all 14, about 45k a run |
-| Time per run | 15 s (C1 stop) to 84 s (hard-combo) |
-| Cost | Tokens × the `PRG_PRICE_*` rates in `.env`; shown per run in the UI and summed by `eval:agent`. Muse was used without a price table, so the local runs show $0. |
+| Tokens per run | 31k (C1 stop) to 108k (hard-combo: 4 parallel investigators, 2 approvals); 823k for all 14, about 59k a run, ~80% served from the prompt cache |
+| Time per run | 7 s (C1 stop) to 30 s (hard-combo) |
+| Cost per run | $0.001 to $0.005; $0.040 for all 14 (our estimate). The gateway billed $0.060 for those runs plus a few setup runs; our estimate is about 8% low because TrueForge does not report cache-write tokens. The gateway's **Metrics** page is the billed figure. |
+| Fallback | With the primary failing at the gateway, the run moved to `truefoundry/claude-sonnet-5-5` in a fresh session and passed. |
+
+Earlier, on Meta Muse (`muse/muse-spark-1-3-contributor`, 10 Dec): 14/14, 15–84 s per run.
 
 ## How it works
 
@@ -76,12 +80,18 @@ docs/             RUBRIC.md, INPUT_CARD.md, DECISIONS.md
 
 ## Models used and switching to the TrueFoundry AI Gateway
 
-Development used Meta Muse (`muse/muse-spark-1-3-contributor`, fallback `muse/muse-spark-1-3`) configured as a custom provider in local TrueForge. Every model call goes through TrueForge; the code imports no model-provider SDK.
+Every model call goes through TrueForge; the code imports no model-provider SDK. TrueForge calls the TrueFoundry AI Gateway through its built-in `truefoundry` model provider, which `npm run gateway` registers from `TFY_GATEWAY_URL` and `TFY_API_KEY`.
 
-To switch to the TrueFoundry AI Gateway, change configuration only:
-1. In TrueForge **Settings → Models**, add the gateway as a provider (base URL of your TrueFoundry gateway, API key entered in the UI) and note the model ids it exposes.
-2. In `.env`, set `PRG_MODEL` and `PRG_FALLBACK_MODELS` to those ids (`<provider>/<model>`) and set the three `PRG_PRICE_*_PER_MTOK` values from the gateway's pricing so the cost column is in USD.
-3. Restart `npm start`; the agent spec is re-synced with the new model.
+| Role | Model | USD per million tokens (input / cached / output) |
+|---|---|---|
+| Primary | `truefoundry/claude-haiku-5-5` (gateway `tfy-managed/claude-haiku-5-5`) | 0.10 / 0.01 / 0.50 |
+| Fallback 1 | `truefoundry/claude-sonnet-5-5` | 2 / 0.2 / 10 |
+| Fallback 2 (different vendor) | `truefoundry/gpt-6-2-sol` (gateway `tfy-managed/gpt-6.2-sol`) | 2 / 0.2 / 10 |
+| Development, until 14 Dec | `muse/muse-spark-1-3-contributor`, `muse/muse-spark-1-3` (Meta Muse, custom provider in TrueForge) | not priced |
+
+Input and output prices are derived from the gateway's per-request `costInUSD`; cached prices are assumed at 10% of input. Haiku was chosen as primary because it passed all 14 cases at about 1/20 of Sonnet's price and 2–3× Muse's speed.
+
+To change models, edit only `.env`: `PRG_MODEL`, `PRG_FALLBACK_MODELS`, `PRG_PRICE_*_PER_MTOK` and `PRG_FALLBACK_PRICES`, then run `npm run gateway` and restart `npm start`. A `PRG_MODEL` that TrueForge does not know stops startup with a message naming the fix.
 
 Retries: 429 / 5xx / timeouts are retried twice (1 s, 3 s); 401, unknown model and connection refused move straight to the next model in a fresh session.
 
@@ -90,6 +100,7 @@ Retries: 429 / 5xx / timeouts are retried twice (1 s, 3 s); 401, unknown model a
 - **Round 1 code** (our ForgePilot repo, https://github.com/Sidd-R/forgePilot): the TrueForge REST/SSE client pattern (`client.ts`), SSE reader (`sse.ts`), wire types (`wire.ts`), stream delta merging (`messages.ts`, copied), retry/fallback classification (`resilience.ts`), agent sync (`coversSpec`) and the MCP-over-HTTP server with bearer auth (`packages/mcp/src/http.ts`), adapted for this project.
 - **Open-source libraries:** TypeScript, Express, better-sqlite3, @modelcontextprotocol/sdk, zod, fflate, multer, yaml, React, React Router, Vite, Tailwind CSS, shadcn/ui (Radix UI), lucide-react, Inter (Fontsource), vitest, tsx, eslint.
 - **AI coding tools:** Claude Code (Claude Opus 5.5) wrote most of the code, tests and docs under our direction; decisions are logged in [`docs/DECISIONS.md`](docs/DECISIONS.md).
+- **Demo video only (not part of the agent):** the voiceover in our backup demo recording was generated with OpenAI text-to-speech (`gpt-4o-mini-tts`). The agent makes no calls outside TrueForge.
 
 All data is synthetic: vendor names, GSTINs, bank accounts, IFSCs, UTRs and emails are generated and do not refer to real people or firms. No real money moves; the bank is a mock backed by SQLite.
 

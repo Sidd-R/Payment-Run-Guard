@@ -8,7 +8,7 @@ import { EventEmitter } from 'node:events';
 import type { Results } from '@prg/engine';
 import type { RunStatus, Store } from '@prg/mcp';
 import { AttemptFailed, MessageBuffer, TrueForgeClient, withFallback, type WireEvent } from '@prg/trueforge';
-import { costUsd, type Config } from './config.ts';
+import { costUsd, priceFor, type Config } from './config.ts';
 import { renderAgentSpec } from './setup.ts';
 
 export interface BusEvent {
@@ -25,6 +25,9 @@ interface Live {
   headers: Record<string, string>;
   cancelled: boolean;
   usageBase: { input: number; cached: number; output: number };
+  /** Model of the current attempt and the cost already spent by failed attempts, so a fallback is priced at its own rates. */
+  model: string;
+  costBase: number;
 }
 
 export interface RunnerOptions {
@@ -70,7 +73,7 @@ export class RunManager {
   private async execute(runId: string): Promise<void> {
     const run = this.store.getRun(runId);
     if (!run) throw new Error(`run ${runId} not found`);
-    const live: Live = { abort: new AbortController(), sessionId: '', turnId: '', cancelled: false, usageBase: { input: 0, cached: 0, output: 0 },
+    const live: Live = { abort: new AbortController(), sessionId: '', turnId: '', cancelled: false, usageBase: { input: 0, cached: 0, output: 0 }, model: this.cfg.model, costBase: 0,
       headers: { 'x-tfg-mcp-headers': JSON.stringify({ 'ap-mcp': { 'X-Run-Token': run.run_token }, 'bank-mock': { 'X-Run-Token': run.run_token } }) } };
     this.live.set(runId, live);
     const input = `${run.instruction}\n\n(Run ${runId}: the input files are already uploaded. Start with load_inputs.)`;
@@ -83,6 +86,7 @@ export class RunManager {
           ? await this.tf.createSession({ name: this.cfg.agentName }, { prg_run_id: runId })
           : await this.tf.createSession({ spec: renderAgentSpec(model).spec }, { prg_run_id: runId });
         live.sessionId = sessionId;
+        live.model = model;
         this.store.updateRun(runId, { trueforge_session_id: sessionId, model });
         this.record(runId, 'prg.session', { session_id: sessionId, model, url: this.sessionUrl(sessionId) });
         const terminal = await this.tf.streamTurn(sessionId, input, (e, turnId) => this.onEvent(runId, live, buffer, e, turnId), { signal: live.abort.signal, headers: live.headers });
@@ -93,7 +97,7 @@ export class RunManager {
         onFailure: (f) => {
           this.record(runId, 'prg.attempt_failed', f);
           const r = this.store.getRun(runId);
-          if (r) live.usageBase = { input: r.input_tokens, cached: r.cache_read_tokens, output: r.output_tokens };
+          if (r) { live.usageBase = { input: r.input_tokens, cached: r.cache_read_tokens, output: r.output_tokens }; live.costBase = r.cost_usd; }
         },
       });
       if (live.cancelled || value.status === 'cancelled') { this.setStatus(runId, 'cancelled'); return; }
@@ -129,8 +133,9 @@ export class RunManager {
         cached: live.usageBase.cached + (metrics.total_cache_read_tokens ?? 0),
         output: live.usageBase.output + (metrics.total_output_tokens ?? 0),
       };
-      this.store.updateRun(runId, { input_tokens: t.input, cache_read_tokens: t.cached, output_tokens: t.output, cost_usd: costUsd(t) });
-      this.record(runId, 'prg.usage', { ...t, cost_usd: costUsd(t) });
+      const cost = live.costBase + costUsd({ input: metrics.total_input_tokens ?? 0, cached: metrics.total_cache_read_tokens ?? 0, output: metrics.total_output_tokens ?? 0 }, priceFor(live.model));
+      this.store.updateRun(runId, { input_tokens: t.input, cache_read_tokens: t.cached, output_tokens: t.output, cost_usd: cost });
+      this.record(runId, 'prg.usage', { ...t, cost_usd: cost });
     }
 
     if (e.type === 'tool.response') {
