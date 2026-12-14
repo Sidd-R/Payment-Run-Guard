@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { readCaseDir } from '../../../scripts/caseio.ts';
-import { apEndpoint, bankEndpoint, RunContext, startMcpServer, Store, type RunningMcpServer } from '../src/index.ts';
+import { apEndpoint, bankEndpoint, RunContext, startMcpServer, Store, type PayoutRail, type RunningMcpServer } from '../src/index.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const TOKEN = 'static-test-token';
@@ -167,5 +167,37 @@ describe('stops and validation failures', () => {
     const r = await call(await client('ap-mcp', run.token), 'load_inputs');
     expect(r.error).toBe(true);
     expect(r.body).toMatch(/payment_batch.csv row 3 line_no: "X" is not a whole number/);
+  });
+});
+
+describe('payout rail outcomes', () => {
+  it('records only the lines the rail paid, and lets an unpaid line be released again after a new approval', async () => {
+    const run = makeRun(readCaseDir(join(ROOT, 'samples', 'hard-1')));
+    const ap = await client('ap-mcp', run.token);
+    const loaded = await call(ap, 'load_inputs');
+    const checks = (await call(ap, 'run_checks', { dataset_id: loaded.body.dataset_id })).body;
+    const lines: number[] = checks.releasable_line_nos;
+    const failOnce = new Set([lines[0]]);
+    const rail: PayoutRail = {
+      name: 'cashfree-sandbox',
+      pay: async (_r, _b, ls) => ls.map((l) => (failOnce.delete(l.line_no)
+        ? { line_no: l.line_no, receipt_id: `PAY-F${l.line_no}`, paid: false, status: 'FAILED' }
+        : { line_no: l.line_no, receipt_id: `PAY-OK${l.line_no}`, paid: true, status: 'RECEIVED', rail_ref: `cf${l.line_no}` })),
+    };
+    const release = bankEndpoint(new RunContext(store), rail).tools.find((t) => t.name === 'release_payment_batch')!;
+    const ctx = { headers: { 'x-run-token': run.token } } as never;
+    const body = (r: any): any => JSON.parse(r.content[0].text);
+
+    approve(run.runId, 'release_payment_batch', { line_nos: lines });
+    const first = body(await release.handler({ line_nos: lines }, ctx));
+    expect(first.released).toBe(lines.length - 1);
+    expect(first.not_paid_lines).toEqual([lines[0]]);
+    expect(store.payments(run.runId).map((p) => p.line_no)).not.toContain(lines[0]);
+    expect(store.payments(run.runId).find((p) => p.line_no === lines[1])).toMatchObject({ rail: 'cashfree-sandbox', status: 'RECEIVED', rail_ref: `cf${lines[1]}` });
+
+    approve(run.runId, 'release_payment_batch', { line_nos: [lines[0]] });
+    const retry = body(await release.handler({ line_nos: [lines[0]] }, ctx));
+    expect(retry.released).toBe(1);
+    expect(store.payments(run.runId)).toHaveLength(lines.length);
   });
 });

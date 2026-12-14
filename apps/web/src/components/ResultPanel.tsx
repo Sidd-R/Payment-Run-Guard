@@ -102,7 +102,13 @@ export function ResultPanel({ results, summary, notes, payments, verifications, 
                       )}
                       {l.notes.map((n, i) => <p key={i} className="mt-2 text-xs text-muted-foreground">{n}</p>)}
                       {note && flagged && <p className="mt-2 rounded-md bg-muted px-2.5 py-1.5 text-xs"><span className="font-medium">Investigator:</span> {note}</p>}
-                      {receipt && <p className="num mt-1 text-xs text-release">Paid · receipt {receipt.receipt_id}</p>}
+                      {receipt && (
+                        <p className="num mt-1 text-xs text-release">
+                          {receipt.rail === 'cashfree-sandbox'
+                            ? <>Paid via Cashfree sandbox · {receipt.status.toLowerCase()} · transfer {receipt.rail_ref ?? 'pending'}{receipt.utr ? ` · UTR ${receipt.utr}` : ''} · receipt {receipt.receipt_id}</>
+                            : <>Paid · receipt {receipt.receipt_id}</>}
+                        </p>
+                      )}
                     </td>
                   </tr>
                 );

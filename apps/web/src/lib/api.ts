@@ -33,7 +33,7 @@ export interface Approval {
   decided_at: string | null;
 }
 
-export interface Payment { receipt_id: string; line_no: number; vendor_id: string; amount_paise: number; created_at: string }
+export interface Payment { receipt_id: string; line_no: number; vendor_id: string; amount_paise: number; created_at: string; rail: string; status: string; rail_ref: string | null; utr: string | null; detail: string | null }
 export interface VerificationRequest { id: string; vendor_id: string; to_domain: string; message: string; created_at: string }
 
 export interface RunDetail {

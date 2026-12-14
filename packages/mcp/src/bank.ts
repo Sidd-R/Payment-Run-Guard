@@ -4,19 +4,20 @@ import { z } from 'zod';
 import { formatInr, validateDraft } from '@prg/engine';
 import { fail, text, type McpEndpointDef, type McpToolDef } from './http.ts';
 import type { RunContext } from './context.ts';
+import { mockRail, type PayoutRail } from './rails.ts';
 
 const id = (prefix: string): string => `${prefix}-${randomBytes(4).toString('hex').toUpperCase()}`;
 
 export const BANK_TOOLS = ['release_payment_batch', 'send_vendor_verification_request'] as const;
 
-export function bankEndpoint(rc: RunContext): McpEndpointDef {
+export function bankEndpoint(rc: RunContext, rail: PayoutRail = mockRail): McpEndpointDef {
   const guard = (fn: McpToolDef['handler']): McpToolDef['handler'] => async (args, ctx) => {
     try { return await fn(args, ctx); } catch (err) { return fail(err instanceof Error ? err.message : String(err)); }
   };
 
   const release: McpToolDef = {
     name: 'release_payment_batch',
-    description: 'Release (pay) the given batch lines through the mock bank. Requires human approval. Only lines whose outcome is RELEASE in the latest run_checks result are accepted; anything else is refused. Returns one receipt id per line.',
+    description: `Release (pay) the given batch lines through the ${rail.name === 'mock' ? 'mock bank' : 'Cashfree Payouts sandbox (test money only)'}. Requires human approval. Only lines whose outcome is RELEASE in the latest run_checks result are accepted; anything else is refused. Returns one receipt per line with its payout status; lines the rail did not pay are listed as not paid.`,
     inputSchema: { line_nos: z.array(z.number().int()).min(1) },
     annotations: { readOnlyHint: false, destructiveHint: true },
     handler: guard(async (a, ctx) => {
@@ -36,15 +37,25 @@ export function bankEndpoint(rc: RunContext): McpEndpointDef {
       const approvalId = rc.store.consumeApproval(run.id, 'release_payment_batch', { line_nos: lineNos });
       if (!approvalId) return fail('Refused: no human approval on record for exactly these lines. Nothing was paid.');
       const { ds } = rc.load(run.id);
-      const insert = rc.store.db.prepare('INSERT INTO mock_payments VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-      const receipts = rc.store.db.transaction(() => lineNos.map((n) => {
+      const lines = lineNos.map((n) => {
         const l = ds.batch.find((x) => x.line_no === n)!;
-        const receipt = id('PAY');
-        insert.run(receipt, run.id, results.batch_id, n, l.vendor_id, l.amount, l.bank_account, l.ifsc, approvalId, new Date().toISOString());
-        return { line_no: n, vendor_id: l.vendor_id, amount: formatInr(l.amount), receipt_id: receipt };
+        return { src: l, payout: { line_no: n, vendor_id: l.vendor_id, vendor_name: byNo.get(n)?.vendor_name || l.vendor_id, invoice_no: l.invoice_no, amount_paise: l.amount } };
+      });
+      const outcome = await rail.pay(run.id, results.batch_id, lines.map((x) => x.payout));
+      const insert = rc.store.db.prepare('INSERT INTO mock_payments VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+      const record = rc.store.db.prepare('INSERT INTO payout_rail_records VALUES (?, ?, ?, ?, ?, ?)');
+      const receipts = rc.store.db.transaction(() => outcome.map((o) => {
+        const l = lines.find((x) => x.payout.line_no === o.line_no)!.src;
+        if (o.paid) {
+          insert.run(o.receipt_id, run.id, results.batch_id, o.line_no, l.vendor_id, l.amount, l.bank_account, l.ifsc, approvalId, new Date().toISOString());
+          record.run(o.receipt_id, rail.name, o.status, o.rail_ref ?? null, o.utr ?? null, o.detail ?? null);
+        }
+        return { line_no: o.line_no, vendor_id: l.vendor_id, amount: formatInr(l.amount), paid: o.paid, receipt_id: o.paid ? o.receipt_id : undefined, status: o.status, ...(o.rail_ref ? { rail_ref: o.rail_ref } : {}), ...(o.utr ? { utr: o.utr } : {}), ...(o.detail ? { detail: o.detail } : {}) };
       }))();
-      const total = lineNos.reduce((s, n) => s + (byNo.get(n)?.amount ?? 0), 0);
-      return text({ released: receipts.length, total: formatInr(total), receipts });
+      const paidRows = receipts.filter((r) => r.paid);
+      const total = paidRows.reduce((s, r) => s + (byNo.get(r.line_no)?.amount ?? 0), 0);
+      const notPaid = receipts.filter((r) => !r.paid).map((r) => r.line_no);
+      return text({ rail: rail.name, released: paidRows.length, total: formatInr(total), ...(notPaid.length ? { not_paid_lines: notPaid } : {}), receipts });
     }),
   };
 

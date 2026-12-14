@@ -29,6 +29,14 @@ export const config = {
     const [input, cachedInput, output] = s.split(':').map((v) => num(v, 0));
     return { input: input ?? 0, cachedInput: cachedInput ?? 0, output: output ?? 0 };
   }),
+  /** Payout rail behind release_payment_batch: "mock" (default) or "cashfree" (Cashfree Payouts sandbox only). */
+  bank: (process.env.PRG_BANK === 'cashfree' ? 'cashfree' : 'mock') as 'mock' | 'cashfree',
+  cashfree: {
+    clientId: process.env.CASHFREE_CLIENT_ID ?? '',
+    clientSecret: process.env.CASHFREE_CLIENT_SECRET ?? '',
+    /** Optional: PEM public key file from the Cashfree test dashboard, for 2FA by signature. */
+    publicKeyPath: process.env.CASHFREE_PUBLIC_KEY_PATH ?? '',
+  },
   apiPort: num(process.env.PRG_API_PORT, 8795),
   mcpPort: num(process.env.PRG_MCP_PORT, 8788),
   dataDir: resolve(ROOT, process.env.PRG_DATA_DIR ?? 'data'),

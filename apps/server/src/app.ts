@@ -67,7 +67,7 @@ export function createApp(d: AppDeps): express.Express {
     const trueforge = await d.tf.healthy();
     let mcp = false;
     try { mcp = (await fetch(d.mcpUrl, { method: 'POST' })).status === 401; } catch { mcp = false; }
-    res.json({ server: 'ok', trueforge: trueforge ? 'ok' : 'down', trueforge_url: d.cfg.trueforgeUiUrl, mcp: mcp ? 'ok' : 'down', model: d.cfg.model, fallback_models: d.cfg.fallbackModels });
+    res.json({ server: 'ok', trueforge: trueforge ? 'ok' : 'down', trueforge_url: d.cfg.trueforgeUiUrl, mcp: mcp ? 'ok' : 'down', model: d.cfg.model, fallback_models: d.cfg.fallbackModels, bank: d.cfg.bank === 'cashfree' ? 'cashfree-sandbox' : 'mock' });
   });
 
   app.get('/api/samples', (_req, res) => { res.json({ samples: listSamples() }); });

@@ -67,6 +67,9 @@ CREATE TABLE IF NOT EXISTS mock_payments (
   amount_paise INTEGER NOT NULL, bank_account TEXT NOT NULL, ifsc TEXT NOT NULL, approval_id TEXT NOT NULL, created_at TEXT NOT NULL,
   UNIQUE (run_id, line_no)
 );
+CREATE TABLE IF NOT EXISTS payout_rail_records (
+  receipt_id TEXT PRIMARY KEY, rail TEXT NOT NULL, status TEXT NOT NULL, rail_ref TEXT, utr TEXT, detail TEXT
+);
 CREATE TABLE IF NOT EXISTS mock_verification_requests (
   id TEXT PRIMARY KEY, run_id TEXT NOT NULL, vendor_id TEXT NOT NULL, to_domain TEXT NOT NULL, message TEXT NOT NULL,
   approval_id TEXT NOT NULL, created_at TEXT NOT NULL
@@ -181,8 +184,10 @@ export class Store {
   }
 
   // ---- mock bank ----
-  payments(runId: string): Array<{ receipt_id: string; line_no: number; vendor_id: string; amount_paise: number; created_at: string }> {
-    return this.db.prepare('SELECT receipt_id, line_no, vendor_id, amount_paise, created_at FROM mock_payments WHERE run_id = ? ORDER BY line_no').all(runId) as never;
+  payments(runId: string): Array<{ receipt_id: string; line_no: number; vendor_id: string; amount_paise: number; created_at: string; rail: string; status: string; rail_ref: string | null; utr: string | null; detail: string | null }> {
+    return this.db.prepare(`SELECT p.receipt_id, p.line_no, p.vendor_id, p.amount_paise, p.created_at,
+      COALESCE(r.rail, 'mock') AS rail, COALESCE(r.status, 'PAID') AS status, r.rail_ref, r.utr, r.detail
+      FROM mock_payments p LEFT JOIN payout_rail_records r ON r.receipt_id = p.receipt_id WHERE p.run_id = ? ORDER BY p.line_no`).all(runId) as never;
   }
   verificationRequests(runId: string): Array<{ id: string; vendor_id: string; to_domain: string; message: string; created_at: string }> {
     return this.db.prepare('SELECT id, vendor_id, to_domain, message, created_at FROM mock_verification_requests WHERE run_id = ? ORDER BY created_at').all(runId) as never;
