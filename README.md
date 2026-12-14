@@ -71,12 +71,22 @@ docs/             RUBRIC.md, INPUT_CARD.md, DECISIONS.md
 - Skill: `skills/payment-controls/SKILL.md` is the playbook. TrueForge 0.189 imports skills only from a GitHub/GitLab repository and runs them in a Daytona sandbox, so locally the server embeds the SKILL.md body in the agent instructions. With a pushed repo and a sandbox provider, register it under Settings → Skills and reference it in `agents/payment-run-guard.yaml`.
 
 **Trust and safety:**
-- Approval is enforced twice: TrueForge pauses the call, and the mock bank refuses to write unless an approved, unused approval row for the same tool and the same arguments exists.
+- Approval is enforced twice: TrueForge pauses the call, and the bank tool refuses to pay unless an approved, unused approval row for the same tool and the same arguments exists.
 - The bank refuses any line that is not RELEASE in the latest `run_checks` result, any repeat payment, and everything on a C1 stop.
 - Verification requests go to the vendor master's domain, never to the sender of a suspicious email.
 - Cancel rejects pending approvals and cancels the TrueForge session.
 - MCP servers bind to 127.0.0.1 and check a bearer token on every request; tools resolve the run from the per-run token, never from model-supplied ids.
 - Malformed inputs are rejected before any model call with row-specific messages.
+
+## Optional: pay through the Cashfree Payouts sandbox
+
+By default `release_payment_batch` records payments in a mock bank (SQLite). Set `PRG_BANK=cashfree` with Cashfree Payouts **test** keys in `.env` and the same approved lines are sent as real sandbox transfers (test money only; the production host is refused in code). All bank checks run first, exactly as with the mock.
+
+- Cashfree's sandbox pays only its published test accounts, so every transfer goes to the success test account `026291800001191` / `YESB0000262` under the vendor's name; the vendor master account stays the record of where the money would go.
+- Each line has a stable transfer id (`prg_<run>_l<line>`), so a retry never pays twice: a repeated id (the sandbox answers 409 `transfer_id_already_exists`) or a timeout is resolved by looking the transfer up.
+- Lines Cashfree refuses or fails are reported as not paid and can be released again after a new approval. The status shown is the one at release time.
+- Cashfree checks the caller: whitelist your public IP under Payouts → Developers → Two-Factor Authentication (it can take a minute or two to apply everywhere), or use its public-key method with `CASHFREE_PUBLIC_KEY_PATH`.
+- Verified 15 Dec 2026: a hard-1 run released 8 lines (₹14,86,637.09) as 8 sandbox transfers, 7 SUCCESS with UTRs and 1 PENDING.
 
 ## Models used and switching to the TrueFoundry AI Gateway
 

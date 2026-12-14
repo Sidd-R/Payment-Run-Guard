@@ -63,7 +63,14 @@ describe('cashfree sandbox rail', () => {
     expect(r).toMatchObject({ paid: true, status: 'UNKNOWN' });
   });
 
-  it('treats a duplicate transfer id as a lookup of the original', async () => {
+  it('treats the sandbox 409 transfer_id_already_exists as a lookup of the original', async () => {
+    const cf = fakeCashfree([{ status: 409, body: { type: 'invalid_request_error', code: 'transfer_id_already_exists', message: 'Transfer Id already exists' } }, { status: 200, body: { status: 'SUCCESS', status_code: 'COMPLETED', cf_transfer_id: '668083441' } }]);
+    const [r] = await cashfreeRail({ clientId: 'id', clientSecret: 's', fetch: cf.impl }).pay('run1', 'B1', [line]);
+    expect(cf.calls[1]!.method).toBe('GET');
+    expect(r).toMatchObject({ paid: true, status: 'SUCCESS', rail_ref: '668083441' });
+  });
+
+  it('treats a documented 200 DUPLICATE_TRANSFER as a lookup of the original', async () => {
     const cf = fakeCashfree([{ status: 200, body: { status: 'REJECTED', status_code: 'DUPLICATE_TRANSFER' } }, { status: 200, body: { status: 'SUCCESS', cf_transfer_id: '77' } }]);
     const [r] = await cashfreeRail({ clientId: 'id', clientSecret: 's', fetch: cf.impl }).pay('run1', 'B1', [line]);
     expect(r).toMatchObject({ paid: true, status: 'SUCCESS', rail_ref: '77' });

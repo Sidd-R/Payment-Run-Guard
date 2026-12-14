@@ -122,8 +122,11 @@ export function cashfreeRail(opts: CashfreeOptions): PayoutRail {
         };
         try {
           const res = await call('POST', '/transfers', body);
-          if (res.status >= 200 && res.status < 300 && res.json.status_code !== 'DUPLICATE_TRANSFER') { out.push(toResult(line, receipt, res.json)); continue; }
-          if (res.json.status_code === 'DUPLICATE_TRANSFER') throw new Error('duplicate transfer id: looking up the original');
+          // A repeated transfer id means an earlier attempt reached Cashfree: report the original, never pay again.
+          // The sandbox answers 409 transfer_id_already_exists; the docs describe 200 DUPLICATE_TRANSFER. Handle both.
+          const duplicate = res.json.status_code === 'DUPLICATE_TRANSFER' || res.json.code === 'transfer_id_already_exists';
+          if (duplicate) throw new Error('duplicate transfer id: looking up the original');
+          if (res.status >= 200 && res.status < 300) { out.push(toResult(line, receipt, res.json)); continue; }
           if (res.status >= 400 && res.status < 500) {
             out.push({ line_no: line.line_no, receipt_id: receipt, paid: false, status: 'REFUSED', detail: `HTTP ${res.status} ${String(res.json.code ?? '')} ${String(res.json.message ?? '')}`.trim() });
             continue;
