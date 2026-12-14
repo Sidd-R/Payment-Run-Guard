@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Payment Run Guard: one-page brief</title>
+<style>
+  @font-face { font-family: Inter; src: url("../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; }
+  @page { size: A4; margin: 9mm 11mm; }
+  :root { --ink: #1c2421; --muted: #5d6b66; --rule: #d9e1de; --accent: #0b6b60; --hold: #b42318; --review: #a15c07; --release: #067647; }
+  * { box-sizing: border-box; }
+  body { font-family: Inter, sans-serif; color: var(--ink); font-size: 7.9pt; line-height: 1.34; margin: 0; font-feature-settings: "tnum"; }
+  header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid var(--accent); padding-bottom: 5px; margin-bottom: 7px; }
+  h1 { font-size: 15pt; white-space: nowrap; margin: 0; letter-spacing: -0.01em; }
+  h1 span { color: var(--accent); font-size: 10pt; font-weight: 500; margin-left: 6px; }
+  .meta { color: var(--muted); font-size: 7.6pt; text-align: right; }
+  h2 { font-size: 9.4pt; margin: 8px 0 3px; color: var(--accent); }
+  p { margin: 0 0 4px; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  ul { margin: 0 0 4px; padding-left: 13px; }
+  li { margin-bottom: 1.5px; }
+  table { border-collapse: collapse; width: 100%; margin: 2px 0 4px; }
+  th, td { text-align: left; padding: 2px 5px 2px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  th { font-weight: 600; color: var(--muted); font-size: 7.4pt; }
+  td.n, th.n { text-align: right; }
+  code { font-family: ui-monospace, Menlo, monospace; font-size: 7.4pt; }
+  .tag { display: inline-block; font-weight: 600; font-size: 7pt; padding: 0 4px; border-radius: 3px; }
+  .stop { background: #1c2421; color: #fff; } .hold { background: #fde8e6; color: var(--hold); } .review { background: #fdf1de; color: var(--review); }
+  .flow { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; margin: 3px 0 5px; font-size: 7.6pt; }
+  .flow b { border: 1px solid var(--rule); border-radius: 4px; padding: 1px 5px; font-weight: 600; background: #f5f8f7; }
+  .flow b.ap { border-color: var(--accent); color: var(--accent); background: #e9f3f1; }
+  .flow i { color: var(--muted); font-style: normal; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Payment Run Guard <span>a TrueForge finance agent</span></h1>
+  <div class="meta">Forge-a-thon Finale, 16 Dec 2026 · Team TM-55B1C632C89<br>Siddhant, Vanshika, Sonal, Mohit and Vikas · github.com/Sidd-R/Payment-Run-Guard</div>
+</header>
+
+<h2>The user and the task</h2>
+<p>The accounts-payable team at an Indian company releases a vendor payment batch every week. Before it goes to the bank, someone has to catch invoices that were already paid, repeats inside the batch, bank details that do not match the vendor master, freshly changed bank accounts nobody called to confirm, broken GSTINs, blocked vendors and the classic fraud: an email from a lookalike domain asking to “update our bank account”. Payment Run Guard does that review end to end. It reads the batch, control total, vendor master, payment history and vendor emails; holds anything unsafe with the reason and the exact <code>file:row</code> it came from; and releases only the clean lines, to a mock bank, after a person approves in TrueForge.</p>
+
+<div class="cols">
+<div>
+<h2>How it works on TrueForge</h2>
+<div class="flow"><b>Upload 4 files + emails</b><i>→</i><b>load_inputs</b><i>→</i><b>run_checks</b><i>→</i><b>vendor-investigator × N</b><i>→</i><b>validate_draft</b><i>→</i><b class="ap">approve release</b><i>→</i><b class="ap">approve verification</b></div>
+<ul>
+  <li><b>Session:</b> every run is a TrueForge session of the registry agent <code>payment-run-guard</code>; the UI streams its events live and links to it (“Open in TrueForge”).</li>
+  <li><b>MCP tools:</b> <code>ap-mcp</code> (load_inputs, run_checks, read_vendor_emails, check_domain, validate_draft, save_investigator_note) and <code>bank-mock</code> (release_payment_batch, send_vendor_verification_request), both on 127.0.0.1 with a bearer token and a per-run token sent via <code>x-tfg-mcp-headers</code>.</li>
+  <li><b>Tool approval:</b> both bank-mock tools require TrueForge approval. The mock bank also refuses to write without a matching approved request for the same arguments, any non-RELEASE line, any repeat, or anything on a stopped run.</li>
+  <li><b>Subagents:</b> one investigator per flagged vendor, run in parallel, reads that vendor’s emails and writes a note.</li>
+  <li><b>Ask user:</b> on a control-total stop the agent asks how to proceed instead of guessing.</li>
+  <li><b>The model never does arithmetic.</b> Rules run in code; <code>validate_draft</code> rejects any number or date not in the computed results, and the agent revises until it passes.</li>
+  <li><b>Resilience:</b> 429/5xx retried (1 s, 3 s); 401, unknown model or refused connection fail over to the next model in a fresh session. Events are stored so any run replays.</li>
+</ul>
+<h2>Rules (precedence STOP &gt; HOLD &gt; REVIEW &gt; RELEASE)</h2>
+<table>
+  <tr><td><span class="tag stop">STOP</span></td><td>C1 batch sum ≠ control total, to the paisa</td></tr>
+  <tr><td><span class="tag hold">HOLD</span></td><td>R1 already paid (normalised invoice) · R2 repeat in batch · R4 bank/IFSC ≠ master · R5 bank changed ≤30 days, no callback · R6 GSTIN format/check digit · R7 vendor inactive, blocked or unknown · R9 lookalike-domain email (edit distance 1–2)</td></tr>
+  <tr><td><span class="tag review">REVIEW</span></td><td>R3 same amount paid ≤7 days ago under another invoice · R8 amount &gt; 3 × median (needs ≥3 past payments)</td></tr>
+</table>
+</div>
+
+<div>
+<h2>Test results</h2>
+<table>
+  <tr><th>Check (14 Dec 2026)</th><th class="n">Result</th></tr>
+  <tr><td><code>npm run eval</code>: rules engine, 14 cases with expected answers</td><td class="n">14 / 14</td></tr>
+  <tr><td><code>npm run eval:agent</code>: full agent through TrueForge, 14 cases</td><td class="n">14 / 14</td></tr>
+  <tr><td>Time / tokens per run (≈80% of tokens from cache)</td><td class="n">7–30 s / 31k–108k</td></tr>
+    <tr><td>Cost per run, Haiku 5.5 (gateway-billed ≈8% higher)</td><td class="n">$0.001–0.005</td></tr>
+  <tr><td>All 14 cases</td><td class="n">$0.04</td></tr>
+  <tr><td>Primary model failing at the gateway → fallback run</td><td class="n">passed on Sonnet</td></tr>
+</table>
+<p>Cases cover every rule, the boundaries, a ₹1 control-total stop and two combined hard cases. They are generated from a clean base plus named fault injections, so expected answers come from the faults, not from our engine. <code>docs/RUBRIC.md</code> lets judges build new cases and compute the answer by hand.</p>
+
+<h2>Models used (all calls through TrueForge)</h2>
+<table>
+  <tr><th>Role</th><th>Model</th><th class="n">$/M in / out</th></tr>
+  <tr><td>Primary</td><td>Claude Haiku 5.5 via TrueFoundry AI Gateway</td><td class="n">0.10 / 0.50</td></tr>
+  <tr><td>Fallback 1</td><td>Claude Sonnet 5.5 via gateway</td><td class="n">2 / 10</td></tr>
+  <tr><td>Fallback 2</td><td>GPT-6.2 Sol via gateway (other vendor)</td><td class="n">2 / 10</td></tr>
+  <tr><td>Development</td><td>Meta Muse Spark 1.3 (custom provider), 14/14 on 10 Dec</td><td class="n">n/a</td></tr>
+</table>
+<p>Built with Claude Code (Claude Opus 5.5). Reused from Round 1: our TrueForge client, SSE handling, retry/fallback and MCP HTTP server. The demo video’s voiceover used OpenAI TTS (not part of the agent).</p>
+
+<h2>Known limitations</h2>
+<ul>
+  <li>Inputs are CSV, JSON and plain-text emails only: no PDF invoices or OCR. Limits: 200 lines, 300 vendors, 2,000 history rows, 50 emails.</li>
+  <li>The playbook is embedded in the agent’s instructions: TrueForge 0.189 loads skills only from a Git host into a sandbox. The investigator is a dynamic subagent, not a named one.</li>
+  <li>Lookalike detection is edit distance 1–2 on the domain; homoglyphs or a different TLD further away are not flagged (the investigator may still note them).</li>
+  <li>Thresholds (7 / 30 days, 3 × median) are fixed. The bank and verification are mocks; “callback verified” is a vendor-master flag.</li>
+  <li>The cost column is an estimate (cache-write tokens are not reported); the gateway’s Metrics page is the billed figure. Single user, local only.</li>
+</ul>
+</div>
+</div>
+</body>
+</html>
