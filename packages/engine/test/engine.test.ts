@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   checkGstin, formatInr, gstinCheckChar, levenshtein, loadInputs, normInvoice, parseAmount, parseCsv,
-  runChecks, validateDraft, ValidationError, type Results,
+  NO_EMAILS_NOTE, runChecks, validateDraft, ValidationError, type Results,
 } from '../src/index.ts';
 
 // ---------- fixture builder ----------
@@ -259,6 +259,20 @@ describe('rules', () => {
     };
     expect(codesOf(run(fx), 2)).toEqual([]);
   });
+  it('notes that R9 was not checked when no emails are uploaded, without changing any outcome', () => {
+    const r = run(base());
+    expect(r.run_notes).toEqual([NO_EMAILS_NOTE]);
+    expect(r.lines.map((l) => l.outcome)).toEqual(['RELEASE', 'RELEASE']);
+    expect(validateDraft(`Note: ${NO_EMAILS_NOTE}`, r).ok).toBe(true);
+  });
+
+  it('has no run note when emails are uploaded, or when the run stops on C1', () => {
+    const withEmail = base();
+    withEmail.emails = { 'emails/1.txt': 'From: a@x.example\nTo: ap@buyer.example\nDate: 2026-12-12\nSubject: Hi\n\nHello\n' };
+    expect(run(withEmail).run_notes).toEqual([]);
+    expect(run({ ...base(), control: '1.00' }).run_notes).toEqual([]);
+  });
+
   it('R9 matches by vendor id and by spaced invoice number', () => {
     const fx = base();
     fx.vendors[1] = vendor('V2', { email_domain: 'acmetraders.co' });

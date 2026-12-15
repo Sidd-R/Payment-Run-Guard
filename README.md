@@ -8,6 +8,20 @@ Built for the TrueFoundry Forge-a-thon finale (Techfest, IIT Bombay). The agent 
 
 Upload four files: `payment_batch.csv` (the lines to pay), `batch_control.json` (batch id, payment date and control total in INR), `vendor_master.csv` (each vendor's GSTIN, email domain, bank account, IFSC, last bank change, callback status and status) and `payment_history.csv` (past payments with UTRs). Optionally add vendor emails as `emails/*.txt` or `emails.zip`. Limits: 200 batch lines, 300 vendors, 2,000 history rows, 50 emails; amounts in rupees with 2 decimals, dates as `YYYY-MM-DD`. The run stops if the batch does not add up to the control total. It holds duplicates, bank mismatches, recent unverified bank changes, invalid GSTINs, inactive or unknown vendors and lookalike-domain emails, and flags possible duplicates and unusual amounts for review. Field list, rules and how to build a test case by hand: [`docs/RUBRIC.md`](docs/RUBRIC.md).
 
+**Three sample inputs** (each folder holds the four files, its emails and an `expected.json` answer; all three are also in the app's **Load sample** menu):
+
+| Sample | What it shows |
+|---|---|
+| [`samples/normal/`](samples/normal) | A clean batch: every line is RELEASE. |
+| [`samples/hard-1/`](samples/hard-1) | Lookalike bank-change email + recent unverified bank change (R5 + R9), a reformatted duplicate (R1), a bad GSTIN (R6), a same-amount payment 5 days ago (R3) and a thin-history spike (no R8). |
+| [`samples/hard-2/`](samples/hard-2) | Control total ₹1 short, plus a lookalike bank-change email: the whole run STOPs (C1 overrides every other outcome), nothing is released and the agent asks for a corrected batch. |
+
+## Test set and rubric (for judges)
+
+- **Build a new case:** [`docs/RUBRIC.md`](docs/RUBRIC.md) covers the input format, a step-by-step recipe, how to work out the answer by hand, what counts as correct, and 8 hard-case types.
+- **Test set:** 14 cases in [`tests/cases/`](tests/cases), one folder each with its inputs and expected answer (`expected.json`). They cover every rule, its boundaries, a ₹1 stop and combined hard cases. One command runs them all and prints the score: `npm run eval` (rules engine) or `npm run eval:agent` (full agent through TrueForge).
+- **Run your case:** open http://127.0.0.1:8795, upload the four files (and any emails), keep the prefilled instruction, press **Start run**, then approve or reject in the approval card.
+
 ## Setup (clean clone, Node 22.14+)
 
 ```bash
@@ -20,6 +34,8 @@ npm start                # builds the web app, syncs MCP servers + agent into Tr
 ```
 
 Open **http://127.0.0.1:8795**, choose **Load sample → hard-1**, and press **Start run**.
+
+**Configuration:** every setting is listed and commented in [`.env.example`](.env.example) (no real keys in it). Copy it to `.env`; only `TFY_GATEWAY_URL` and `TFY_API_KEY` must be filled in. The rest have working defaults: primary and fallback models, prices for the cost column, payout rail (`PRG_BANK=mock`, or `cashfree` with sandbox test keys) and ports.
 
 `npm run trueforge` starts TrueForge with `OUTBOUND_URL_ALLOWED_HOSTS=["127.0.0.1","localhost"]`; without it TrueForge refuses to call MCP servers on localhost. If you start TrueForge yourself, set that variable.
 
@@ -105,14 +121,9 @@ To change models, edit only `.env`: `PRG_MODEL`, `PRG_FALLBACK_MODELS`, `PRG_PRI
 
 Retries: 429 / 5xx / timeouts are retried twice (1 s, 3 s); 401, unknown model and connection refused move straight to the next model in a fresh session.
 
-## Declared reuse
+## Data
 
-- **Round 1 code** (our ForgePilot repo, https://github.com/Sidd-R/forgePilot): the TrueForge REST/SSE client pattern (`client.ts`), SSE reader (`sse.ts`), wire types (`wire.ts`), stream delta merging (`messages.ts`, copied), retry/fallback classification (`resilience.ts`), agent sync (`coversSpec`) and the MCP-over-HTTP server with bearer auth (`packages/mcp/src/http.ts`), adapted for this project.
-- **Open-source libraries:** TypeScript, Express, better-sqlite3, @modelcontextprotocol/sdk, zod, fflate, multer, yaml, React, React Router, Vite, Tailwind CSS, shadcn/ui (Radix UI), lucide-react, Inter (Fontsource), vitest, tsx, eslint.
-- **AI coding tools:** Claude Code (Claude Opus 5.5) wrote most of the code, tests and docs under our direction; decisions are logged in [`docs/DECISIONS.md`](docs/DECISIONS.md).
-- **Demo video only (not part of the agent):** the voiceover in our backup demo recording was generated with OpenAI text-to-speech (`gpt-4o-mini-tts`). The agent makes no calls outside TrueForge.
-
-All data is synthetic: vendor names, GSTINs, bank accounts, IFSCs, UTRs and emails are generated and do not refer to real people or firms. No real money moves; the bank is a mock backed by SQLite.
+All data is synthetic: vendor names, GSTINs, bank accounts, IFSCs, UTRs and emails are generated and do not refer to real people or firms. No real money moves: payments go to a mock bank or, optionally, the Cashfree Payouts sandbox with test money.
 
 ## Licence
 

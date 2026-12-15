@@ -47,6 +47,7 @@ export function allowedFigures(r: Results): { numbers: Set<string>; dates: Set<s
   for (const b of Object.values(r.headline)) { numbers.add(key(b.count)); addPaise(b.amount); }
   if (r.stop) { addPaise(r.stop.batch_total); addPaise(r.stop.control_total); addPaise(r.stop.difference); addText(r.stop.reason); }
   numbers.add(key(r.lines.length));
+  (r.run_notes ?? []).forEach(addText);
   for (const l of r.lines) {
     numbers.add(key(l.line_no));
     numbers.add(key(l.row));

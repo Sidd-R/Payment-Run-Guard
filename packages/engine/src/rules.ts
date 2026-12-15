@@ -128,6 +128,9 @@ function lineHits(l: PaymentLine, ds: Dataset, firstSeen: Map<string, PaymentLin
   return { hits, notes };
 }
 
+/** Shown when no vendor emails were uploaded, so the reviewer knows R9 did not run. */
+export const NO_EMAILS_NOTE = 'No vendor emails were provided, so R9 (lookalike-domain email) was not checked. All other checks ran as normal.';
+
 const ORDER: RuleCode[] = ['C1', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9'];
 
 function outcomeOf(hits: Hit[]): Outcome {
@@ -181,5 +184,6 @@ export function runChecks(ds: Dataset): Results {
     stop,
     lines,
     headline: { release: bucket(lines, 'RELEASE'), hold: bucket(lines, 'HOLD'), review: bucket(lines, 'REVIEW') },
+    run_notes: !stop && ds.emails.length === 0 ? [NO_EMAILS_NOTE] : [],
   };
 }

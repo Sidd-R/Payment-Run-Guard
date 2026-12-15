@@ -116,4 +116,6 @@ export interface Results {
   stop: StopResult | null;
   lines: LineResult[];
   headline: { release: Bucket; hold: Bucket; review: Bucket };
+  /** Notes about the whole run that do not change any outcome (e.g. R9 not checked because no emails were given). */
+  run_notes: string[];
 }

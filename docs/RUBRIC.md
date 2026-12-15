@@ -86,3 +86,4 @@ GSTIN check character, if you want to verify by hand: map `0–9` → 0–9 and 
 5. **Invalid GSTIN check digit.** Change the last character of a valid GSTIN. Expected: **HOLD R6** on every line for that vendor.
 6. **Boundaries.** R3 at exactly 7 days → REVIEW; at 8 → nothing. R5 at exactly 30 days → HOLD; at 31 → nothing. R8 at exactly 3 × median → nothing; 1 paisa more → REVIEW.
 7. **Same email domain or far domain.** An email from the vendor's own domain, or from `gmail.com`, asking for a bank change → **no R9** (only 1–2 edit lookalikes count). The investigator may still mention it in its note.
+8. **No emails uploaded.** Emails are optional. Every other rule runs as normal and the outcomes are the same as with no matching email, but the result and the summary say: "No vendor emails were provided, so R9 (lookalike-domain email) was not checked."

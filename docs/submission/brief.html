@@ -8,7 +8,7 @@
   @page { size: A4; margin: 9mm 11mm; }
   :root { --ink: #1c2421; --muted: #5d6b66; --rule: #d9e1de; --accent: #0b6b60; --hold: #b42318; --review: #a15c07; --release: #067647; }
   * { box-sizing: border-box; }
-  body { font-family: Inter, sans-serif; color: var(--ink); font-size: 7.9pt; line-height: 1.34; margin: 0; font-feature-settings: "tnum"; }
+  body { font-family: Inter, sans-serif; color: var(--ink); font-size: 7.8pt; line-height: 1.32; margin: 0; font-feature-settings: "tnum"; }
   header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid var(--accent); padding-bottom: 5px; margin-bottom: 7px; }
   h1 { font-size: 15pt; white-space: nowrap; margin: 0; letter-spacing: -0.01em; }
   h1 span { color: var(--accent); font-size: 10pt; font-weight: 500; margin-left: 6px; }
@@ -21,7 +21,7 @@
   table { border-collapse: collapse; width: 100%; margin: 2px 0 4px; }
   th, td { text-align: left; padding: 2px 5px 2px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
   th { font-weight: 600; color: var(--muted); font-size: 7.4pt; }
-  td.n, th.n { text-align: right; }
+  td.n, th.n { text-align: right; white-space: nowrap; }
   code { font-family: ui-monospace, Menlo, monospace; font-size: 7.4pt; }
   .tag { display: inline-block; font-weight: 600; font-size: 7pt; padding: 0 4px; border-radius: 3px; }
   .stop { background: #1c2421; color: #fff; } .hold { background: #fde8e6; color: var(--hold); } .review { background: #fdf1de; color: var(--review); }
@@ -29,36 +29,65 @@
   .flow b { border: 1px solid var(--rule); border-radius: 4px; padding: 1px 5px; font-weight: 600; background: #f5f8f7; }
   .flow b.ap { border-color: var(--accent); color: var(--accent); background: #e9f3f1; }
   .flow i { color: var(--muted); font-style: normal; }
+  .release { background: #e3f4ea; color: var(--release); }
+  .task { margin: 0 0 2px; padding-left: 13px; }
+  .rules td:first-child { width: 52px; }
+  .rules td.what { width: 175px; color: var(--muted); }
+  .rules ul { margin: 0; padding-left: 11px; }
+  .rules li { margin-bottom: 0.5px; }
+  .note { color: var(--muted); }
 </style>
 </head>
 <body>
 <header>
   <h1>Payment Run Guard <span>a TrueForge finance agent</span></h1>
-  <div class="meta">Forge-a-thon Finale, 16 Dec 2026 · Team TM-55B1C632C89<br>Siddhant, Vanshika, Sonal, Mohit and Vikas · github.com/Sidd-R/Payment-Run-Guard</div>
+  <div class="meta">Forge-a-thon Finale, 16 Dec 2026 · Team TM-55B1C632C89<br>Siddhant, Vanshika, Sonal, Mohit and Vikas<br>github.com/Sidd-R/Payment-Run-Guard</div>
 </header>
 
 <h2>The user and the task</h2>
-<p>The accounts-payable team at an Indian company releases a vendor payment batch every week. Before it goes to the bank, someone has to catch invoices that were already paid, repeats inside the batch, bank details that do not match the vendor master, freshly changed bank accounts nobody called to confirm, broken GSTINs, blocked vendors and the classic fraud: an email from a lookalike domain asking to “update our bank account”. Payment Run Guard does that review end to end. It reads the batch, control total, vendor master, payment history and vendor emails; holds anything unsafe with the reason and the exact <code>file:row</code> it came from; and releases only the clean lines, to a mock bank, after a person approves in TrueForge.</p>
+<ul class="task">
+  <li><b>Who:</b> the accounts-payable team of an Indian company, which pays a batch of vendor invoices every week.</li>
+  <li><b>The problem:</b> one bad line can send lakhs to the wrong place: an invoice paid twice, a wrong or freshly changed bank account, or a fraudster emailing from a lookalike domain (“we changed our bank account, pay here”). Today a person checks this by hand.</li>
+  <li><b>What the agent does:</b> checks the batch against the vendor master, payment history and vendor emails; holds every unsafe line with its reason and exact <code>file:row</code>; pays only clean lines, after a person approves in TrueForge.</li>
+</ul>
+
+<h2>Rules: what happens to each line</h2>
+<table class="rules">
+  <tr><td><span class="tag stop">STOP</span></td><td class="what">Nothing is paid; the agent asks for a corrected batch.</td><td><b>C1</b> The lines do not add up to the control total, even by ₹0.01.</td></tr>
+  <tr><td><span class="tag hold">HOLD</span></td><td class="what">Line is not paid. The reason and its source rows are shown.</td><td><ul>
+    <li><b>R1</b> Invoice already paid before (formats ignored: <code>inv0042</code> = <code>INV-0042</code>).</li>
+    <li><b>R2</b> The same invoice appears twice in this batch (the first one is kept).</li>
+    <li><b>R4</b> Bank account or IFSC differs from the vendor master.</li>
+    <li><b>R5</b> Vendor’s bank details changed in the last 30 days and nobody confirmed by callback.</li>
+    <li><b>R6</b> Vendor’s GSTIN is invalid (wrong format or check digit).</li>
+    <li><b>R7</b> Vendor is inactive, blocked or not in the vendor master.</li>
+    <li><b>R9</b> An email about this vendor comes from a lookalike domain, 1–2 letters off the real one.</li></ul></td></tr>
+  <tr><td><span class="tag review">REVIEW</span></td><td class="what">Line is not paid in this run; a person decides.</td><td><ul>
+    <li><b>R3</b> The same amount was paid to this vendor in the last 7 days under a different invoice.</li>
+    <li><b>R8</b> Amount is more than 3× the vendor’s usual (median) payment; needs ≥ 3 past payments.</li></ul></td></tr>
+  <tr><td><span class="tag release">RELEASE</span></td><td class="what">Line is offered for payment and paid only after a person approves.</td><td>No rule matches.</td></tr>
+</table>
+<p class="note">A line can match several rules; it takes the strictest outcome (STOP &gt; HOLD &gt; REVIEW &gt; RELEASE). All rules run in code, not in the model.</p>
 
 <div class="cols">
 <div>
 <h2>How it works on TrueForge</h2>
-<div class="flow"><b>Upload 4 files + emails</b><i>→</i><b>load_inputs</b><i>→</i><b>run_checks</b><i>→</i><b>vendor-investigator × N</b><i>→</i><b>validate_draft</b><i>→</i><b class="ap">approve release</b><i>→</i><b class="ap">approve verification</b></div>
+<div class="flow"><b>Upload 4 files + emails</b><i>→</i><b>load_inputs</b><i>→</i><b>run_checks</b><i>→</i><b>vendor-investigator × N</b><i>→</i><b>validate_draft</b><i>→</i><b class="ap">approve release</b><i>→</i><b>mock bank or Cashfree sandbox</b><i>→</i><b class="ap">approve verification</b></div>
 <ul>
-  <li><b>Session:</b> every run is a TrueForge session of the registry agent <code>payment-run-guard</code>; the UI streams its events live and links to it (“Open in TrueForge”).</li>
-  <li><b>MCP tools:</b> <code>ap-mcp</code> (load_inputs, run_checks, read_vendor_emails, check_domain, validate_draft, save_investigator_note) and <code>bank-mock</code> (release_payment_batch, send_vendor_verification_request), both on 127.0.0.1 with a bearer token and a per-run token sent via <code>x-tfg-mcp-headers</code>.</li>
-  <li><b>Tool approval:</b> both bank-mock tools require TrueForge approval. The mock bank also refuses to write without a matching approved request for the same arguments, any non-RELEASE line, any repeat, or anything on a stopped run.</li>
-  <li><b>Subagents:</b> one investigator per flagged vendor, run in parallel, reads that vendor’s emails and writes a note.</li>
-  <li><b>Ask user:</b> on a control-total stop the agent asks how to proceed instead of guessing.</li>
+  <li><b>Session:</b> every run is a TrueForge session of the registry agent <code>payment-run-guard</code>, streamed live in our UI and linked (“Open in TrueForge”).</li>
+  <li><b>MCP tools:</b> <code>ap-mcp</code> (load_inputs, run_checks, read_vendor_emails, check_domain, validate_draft, save_investigator_note) and <code>bank-mock</code> (release_payment_batch, send_vendor_verification_request), on 127.0.0.1 with bearer and per-run tokens.</li>
+  <li><b>Tool approval:</b> both bank-mock tools require TrueForge approval. The bank tool also refuses to pay without a matching approved request for the same arguments, any non-RELEASE line, any repeat, or anything on a stopped run.</li>
+  <li><b>Payout rails:</b> approved lines go to a mock bank (default) or, with <code>PRG_BANK=cashfree</code>, as real Cashfree Payouts <b>sandbox</b> transfers (production host refused in code). Stable transfer ids per line, so a retry or timeout never pays twice.</li>
+  <li><b>Subagents and ask-user:</b> one investigator per flagged vendor runs in parallel, reads its emails and writes a note. On a STOP the agent asks how to proceed instead of guessing.</li>
   <li><b>The model never does arithmetic.</b> Rules run in code; <code>validate_draft</code> rejects any number or date not in the computed results, and the agent revises until it passes.</li>
-  <li><b>Resilience:</b> 429/5xx retried (1 s, 3 s); 401, unknown model or refused connection fail over to the next model in a fresh session. Events are stored so any run replays.</li>
+  <li><b>Resilience:</b> 429/5xx retried (1 s, 3 s); 401, unknown model or refused connection move to the next model in a fresh session. Events are stored so any run replays.</li>
 </ul>
-<h2>Rules (precedence STOP &gt; HOLD &gt; REVIEW &gt; RELEASE)</h2>
-<table>
-  <tr><td><span class="tag stop">STOP</span></td><td>C1 batch sum ≠ control total, to the paisa</td></tr>
-  <tr><td><span class="tag hold">HOLD</span></td><td>R1 already paid (normalised invoice) · R2 repeat in batch · R4 bank/IFSC ≠ master · R5 bank changed ≤30 days, no callback · R6 GSTIN format/check digit · R7 vendor inactive, blocked or unknown · R9 lookalike-domain email (edit distance 1–2)</td></tr>
-  <tr><td><span class="tag review">REVIEW</span></td><td>R3 same amount paid ≤7 days ago under another invoice · R8 amount &gt; 3 × median (needs ≥3 past payments)</td></tr>
-</table>
+<h2>Known limitations</h2>
+<ul>
+  <li>Inputs are CSV, JSON and plain-text emails only: no PDF invoices or OCR. Limits: 200 lines, 300 vendors, 2,000 history rows, 50 emails.</li>
+  <li>The playbook is embedded in the agent’s instructions (TrueForge 0.189 loads skills only from Git into a sandbox).</li>
+  <li>Lookalike detection is edit distance 1–2 on the domain; homoglyphs or distant TLDs are left to the investigator. Emails are optional: with none, R9 cannot run and the result says so.</li>
+</ul>
 </div>
 
 <div>
@@ -68,11 +97,11 @@
   <tr><td><code>npm run eval</code>: rules engine, 14 cases with expected answers</td><td class="n">14 / 14</td></tr>
   <tr><td><code>npm run eval:agent</code>: full agent through TrueForge, 14 cases</td><td class="n">14 / 14</td></tr>
   <tr><td>Time / tokens per run (≈80% of tokens from cache)</td><td class="n">7–30 s / 31k–108k</td></tr>
-    <tr><td>Cost per run, Haiku 5.5 (gateway-billed ≈8% higher)</td><td class="n">$0.001–0.005</td></tr>
-  <tr><td>All 14 cases</td><td class="n">$0.04</td></tr>
+  <tr><td>Cost, Haiku 5.5: per run / all 14 (gateway bill ≈8% higher)</td><td class="n">$0.001–0.005 / $0.04</td></tr>
   <tr><td>Primary model failing at the gateway → fallback run</td><td class="n">passed on Sonnet</td></tr>
+  <tr><td>Cashfree sandbox (15 Dec): hard-1 released 8 lines, ₹14,86,637.09</td><td class="n">8 transfers: 7 SUCCESS, 1 PENDING</td></tr>
 </table>
-<p>Cases cover every rule, the boundaries, a ₹1 control-total stop and two combined hard cases. They are generated from a clean base plus named fault injections, so expected answers come from the faults, not from our engine. <code>docs/RUBRIC.md</code> lets judges build new cases and compute the answer by hand.</p>
+<p>Cases cover every rule, its boundaries, a ₹1 stop and two combined hard cases; expected answers come from injected faults, not our engine. <code>docs/RUBRIC.md</code> lets judges build new cases and work out the answer by hand.</p>
 
 <h2>Models used (all calls through TrueForge)</h2>
 <table>
@@ -82,16 +111,15 @@
   <tr><td>Fallback 2</td><td>GPT-6.2 Sol via gateway (other vendor)</td><td class="n">2 / 10</td></tr>
   <tr><td>Development</td><td>Meta Muse Spark 1.3 (custom provider), 14/14 on 10 Dec</td><td class="n">n/a</td></tr>
 </table>
-<p>Built with Claude Code (Claude Opus 5.5). Reused from Round 1: our TrueForge client, SSE handling, retry/fallback and MCP HTTP server. The demo video’s voiceover used OpenAI TTS (not part of the agent).</p>
-
-<h2>Known limitations</h2>
+<p>Used Claude Code (Claude Opus 5.5). Reused from Round 1: our TrueForge client, SSE handling, retry/fallback and MCP HTTP server. The demo video’s voiceover used OpenAI TTS (not part of the agent).</p>
+<h2>Known limitations (cont.)</h2>
 <ul>
-  <li>Inputs are CSV, JSON and plain-text emails only: no PDF invoices or OCR. Limits: 200 lines, 300 vendors, 2,000 history rows, 50 emails.</li>
-  <li>The playbook is embedded in the agent’s instructions: TrueForge 0.189 loads skills only from a Git host into a sandbox. The investigator is a dynamic subagent, not a named one.</li>
-  <li>Lookalike detection is edit distance 1–2 on the domain; homoglyphs or a different TLD further away are not flagged (the investigator may still note them).</li>
-  <li>Thresholds (7 / 30 days, 3 × median) are fixed. The bank and verification are mocks; “callback verified” is a vendor-master flag.</li>
-  <li>The cost column is an estimate (cache-write tokens are not reported); the gateway’s Metrics page is the billed figure. Single user, local only.</li>
+  <li>Thresholds (7 / 30 days, 3 × median) are fixed. Verification requests are mocked; “callback verified” is a vendor-master flag.</li>
+  <li>Cashfree’s sandbox pays only its test accounts, so all transfers go to one test account in the vendor’s name; status is as at release. Needs test keys and a whitelisted IP.</li>
+  <li>Cost is our estimate; the gateway’s Metrics page is the bill. Single user, local only.</li>
 </ul>
+
+
 </div>
 </div>
 </body>

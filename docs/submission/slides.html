@@ -6,180 +6,387 @@
 <style>
   @font-face { font-family: Inter; src: url("../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; }
   @page { size: 1280px 720px; margin: 0; }
-  :root { --ink: #1c2421; --muted: #5d6b66; --rule: #d9e1de; --tint: #f3f7f6; --accent: #0b6b60; --hold: #b42318; --review: #a15c07; --release: #067647; }
+  :root { --ink: #1c2421; --muted: #5d6b66; --rule: #d9e1de; --tint: #f3f7f6; --accent: #0b6b60; --accent-bg: #e9f3f1; --hold: #b42318; --review: #a15c07; --release: #067647; }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: Inter, sans-serif; color: var(--ink); font-feature-settings: "tnum"; }
-  .slide { width: 1280px; height: 720px; padding: 64px 80px 48px; position: relative; page-break-after: always; overflow: hidden; display: flex; flex-direction: column; }
+  .slide { width: 1280px; height: 720px; padding: 48px 64px 52px; position: relative; page-break-after: always; overflow: hidden; display: flex; flex-direction: column; }
   .slide:last-child { page-break-after: auto; }
-  .foot { position: absolute; left: 80px; right: 80px; bottom: 28px; display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
-  h2 { font-size: 40px; line-height: 1.12; letter-spacing: -0.015em; margin: 0 0 28px; font-weight: 700; max-width: 1000px; }
-  p.lead { font-size: 21px; line-height: 1.45; color: var(--muted); max-width: 940px; margin: 0 0 24px; }
+  .foot { position: absolute; left: 64px; right: 64px; bottom: 20px; display: flex; justify-content: space-between; gap: 24px; font-size: 11.5px; color: var(--muted); }
+  .kicker { font-size: 15px; font-weight: 700; color: var(--accent); letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 8px; }
+  h2 { font-size: 34px; line-height: 1.12; letter-spacing: -0.015em; margin: 0 0 22px; font-weight: 700; max-width: 1120px; }
+  h3 { font-size: 17px; margin: 0 0 6px; }
+  p { margin: 0; }
   code { font-family: ui-monospace, Menlo, monospace; font-size: 0.86em; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
-  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
-  .item h3 { font-size: 20px; margin: 0 0 6px; }
-  .item p { font-size: 16.5px; line-height: 1.45; color: var(--muted); margin: 0; }
-  .tag { display: inline-block; font-weight: 700; font-size: 13px; padding: 2px 8px; border-radius: 4px; margin-right: 6px; }
+  .muted { color: var(--muted); }
+  .tag { display: inline-block; font-weight: 700; font-size: 12px; padding: 2px 7px; border-radius: 4px; }
   .stop { background: #1c2421; color: #fff; } .hold { background: #fde8e6; color: var(--hold); } .review { background: #fdf1de; color: var(--review); } .release { background: #e4f4ea; color: var(--release); }
+  .card { border: 1px solid var(--rule); border-radius: 12px; background: #fff; padding: 16px 18px; }
 
-  /* Slide 1: the verdict is the hero, as it is in the product */
+  /* 1 Problem */
   .s1 { background: var(--tint); }
-  .s1 .brand { font-size: 22px; font-weight: 600; color: var(--accent); margin-bottom: 18px; }
-  .s1 h1 { font-size: 56px; line-height: 1.06; letter-spacing: -0.02em; margin: 0 0 40px; max-width: 980px; }
-  .verdict { display: grid; grid-template-columns: 1.15fr 0.6fr 1.25fr; gap: 0; background: #fff; border: 1px solid var(--rule); border-radius: 14px; }
-  .verdict div { padding: 26px 30px; border-right: 1px solid var(--rule); }
-  .verdict div:last-child { border-right: 0; }
-  .verdict b { display: block; font-size: 48px; letter-spacing: -0.02em; line-height: 1; }
-  .verdict span { display: block; font-size: 17px; color: var(--muted); margin-top: 10px; }
-  .s1 .note { font-size: 16px; color: var(--muted); margin-top: 18px; }
+  .brand { font-size: 20px; font-weight: 700; color: var(--accent); margin-bottom: 10px; }
+  .s1 h1 { font-size: 44px; line-height: 1.08; letter-spacing: -0.02em; margin: 0 0 22px; max-width: 1100px; }
+  .p-grid { display: grid; grid-template-columns: 1fr 1.55fr; gap: 28px; }
+  .wrong { font-size: 16.5px; line-height: 1.45; }
+  .wrong ul { margin: 6px 0 0; padding-left: 20px; } .wrong li { margin-bottom: 7px; }
+  .stats4 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  .stat b { display: block; font-size: 38px; letter-spacing: -0.02em; line-height: 1; margin-bottom: 6px; }
+  .stat span { font-size: 14.5px; color: var(--muted); line-height: 1.35; display: block; }
+  .stat i { font-style: normal; font-size: 12px; color: var(--accent); display: block; margin-top: 5px; }
+  .cases { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; }
+  .cases .card { padding: 12px 16px; font-size: 14px; line-height: 1.4; }
+  .cases b.amt { color: var(--hold); font-size: 20px; display: block; }
 
-  /* Slide 2: a real line from the sample */
-  .line { border: 1px solid var(--rule); border-radius: 12px; padding: 22px 26px; margin-bottom: 26px; display: grid; grid-template-columns: 250px 140px 1fr; gap: 22px; align-items: start; font-size: 17px; }
-  .line .who b { display: block; font-size: 20px; } .line .who span { color: var(--muted); font-size: 15px; }
-  .line .amt { font-size: 24px; font-weight: 700; text-align: right; }
-  .line .why { line-height: 1.5; } .line .src { font-family: ui-monospace, Menlo, monospace; font-size: 13.5px; color: var(--accent); display: block; margin-top: 6px; }
-  .rules { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px 40px; font-size: 16px; }
-  .rules div { display: flex; gap: 8px; align-items: baseline; line-height: 1.4; }
-  .rules .tag { flex: 0 0 auto; }
+  /* 2 Solution */
+  .pipe { display: grid; grid-template-columns: 1fr 40px 1.1fr 40px 1.5fr; align-items: stretch; margin-bottom: 18px; }
+  .pipe .arrow { display: flex; align-items: center; justify-content: center; font-size: 26px; color: var(--muted); }
+  .pipe .card h3 { font-size: 15px; color: var(--accent); text-transform: uppercase; letter-spacing: 0.04em; }
+  .pipe ul { margin: 0; padding-left: 18px; font-size: 14.5px; line-height: 1.5; }
+  .verdict { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .verdict b { display: block; font-size: 20px; letter-spacing: -0.01em; }
+  .verdict span { font-size: 13px; color: var(--muted); }
+  .line { border: 1px solid var(--rule); border-left: 4px solid var(--hold); border-radius: 10px; padding: 14px 20px; margin-bottom: 18px; display: grid; grid-template-columns: 220px 120px 1fr; gap: 20px; align-items: start; font-size: 15px; }
+  .line .who b { display: block; font-size: 18px; } .line .who span { color: var(--muted); font-size: 13.5px; }
+  .line .amt { font-size: 22px; font-weight: 700; text-align: right; }
+  .line .why { line-height: 1.45; } .line .src { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; color: var(--accent); display: block; margin-top: 4px; }
+  .outcomes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .outcomes .card { padding: 12px 14px; font-size: 14px; line-height: 1.4; }
+  .outcomes .tag { margin-bottom: 6px; }
 
-  /* Slide 3: the flow is a real sequence, so it is numbered */
-  .flow { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin-bottom: 30px; }
-  .step { border: 1px solid var(--rule); border-radius: 12px; padding: 16px 16px 18px; background: #fff; position: relative; }
-  .step .n { font-size: 14px; color: var(--muted); font-weight: 600; }
-  .step b { display: block; font-size: 18px; margin: 4px 0 6px; }
-  .step p { font-size: 14px; line-height: 1.4; color: var(--muted); margin: 0; }
-  .step.ap { border: 2px solid var(--accent); background: #eef6f4; }
-  .step.ap b { color: var(--accent); }
-  .tf { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 36px; font-size: 16px; line-height: 1.45; }
-  .tf b { color: var(--ink); } .tf div { color: var(--muted); }
+  /* 3 Rules */
+  .rgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 26px; }
+  .rule { display: grid; grid-template-columns: 74px 1fr; gap: 10px; padding: 7px 0 8px; border-bottom: 1px solid var(--rule); font-size: 14px; line-height: 1.38; }
+  .rule .tag { margin-top: 2px; text-align: center; align-self: start; }
+  .rule b { font-size: 14.5px; }
+  .rule .ex { color: var(--muted); font-size: 12.5px; display: block; margin-top: 2px; }
+  .rnote { margin-top: 12px; font-size: 13.5px; color: var(--muted); line-height: 1.45; }
 
-  /* Slide 5: numbers */
-  .stats { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 2px solid var(--ink); margin-bottom: 34px; }
-  .stats div { padding: 18px 20px 0 0; }
-  .stats b { display: block; font-size: 46px; letter-spacing: -0.02em; line-height: 1.05; }
-  .stats span { font-size: 16px; color: var(--muted); }
-  table { border-collapse: collapse; width: 100%; font-size: 16px; }
-  th, td { text-align: left; padding: 8px 14px 8px 0; border-bottom: 1px solid var(--rule); }
-  th { color: var(--muted); font-weight: 600; font-size: 14px; }
-  td.n, th.n { text-align: right; }
+  /* 4 Architecture */
+  .arch { width: 100%; height: 392px; }
+  .arch text { font-family: Inter, sans-serif; fill: var(--ink); }
+  .guards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 26px; margin-top: 10px; font-size: 13.5px; line-height: 1.4; }
+  .guards div { padding-left: 26px; position: relative; color: var(--muted); }
+  .guards div b { color: var(--ink); }
+  .guards div::before { content: attr(data-n); position: absolute; left: 0; top: 0; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 
-  /* Slide 6 */
-  ol.demo { margin: 0; padding-left: 22px; font-size: 19px; line-height: 1.55; }
-  ol.demo li { margin-bottom: 8px; }
-  ul.lim { margin: 0; padding-left: 20px; font-size: 16px; line-height: 1.5; color: var(--muted); }
-  ul.lim li { margin-bottom: 6px; }
+  /* 5 TrueForge depth */
+  .flow { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 18px; }
+  .step { border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px; background: #fff; }
+  .step .n { font-size: 12px; color: var(--muted); font-weight: 700; }
+  .step b { display: block; font-size: 15px; margin: 2px 0 3px; }
+  .step p { font-size: 12.5px; line-height: 1.35; color: var(--muted); }
+  .step.ap { border: 2px solid var(--accent); background: var(--accent-bg); } .step.ap b { color: var(--accent); }
+  .tfgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .tfgrid .card { padding: 12px 15px; }
+  .tfgrid h3 { font-size: 15.5px; margin-bottom: 4px; }
+  .tfgrid p { font-size: 13px; line-height: 1.4; color: var(--muted); }
+  .tfgrid p.how { color: var(--ink); margin-top: 4px; }
+
+  /* 6 Results */
+  .stats6 { display: grid; grid-template-columns: repeat(5, 1fr); border-top: 2px solid var(--ink); margin-bottom: 18px; }
+  .stats6 div { padding: 12px 16px 0 0; }
+  .stats6 b { display: block; font-size: 36px; letter-spacing: -0.02em; line-height: 1.05; }
+  .stats6 span { font-size: 13.5px; color: var(--muted); line-height: 1.3; display: block; margin-top: 4px; }
+  .r-grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 34px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; padding: 5px 10px 5px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
+  td.n, th.n { text-align: right; white-space: nowrap; }
+  ul.tight { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.42; }
+  ul.tight li { margin-bottom: 4px; }
+  ol.demo { margin: 0; padding-left: 20px; font-size: 13.5px; line-height: 1.42; }
+  ol.demo li { margin-bottom: 4px; }
+  .sub { font-size: 14px; font-weight: 700; color: var(--accent); margin: 12px 0 6px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .sub:first-child { margin-top: 0; }
 </style>
 </head>
 <body>
 
+<!-- 1. Problem -->
 <section class="slide s1">
   <div class="brand">Payment Run Guard</div>
-  <h1>Check the weekly vendor payment batch before the money leaves.</h1>
-  <div class="verdict">
-    <div><b style="color: var(--hold)">₹6,40,116.66</b><span>held: 3 lines, each with its reason and source rows</span></div>
-    <div><b style="color: var(--review)">1</b><span>line for review: ₹41,511.49</span></div>
-    <div><b style="color: var(--release)">₹14,86,637.09</b><span>released: 8 clean lines, only after a person approved</span></div>
+  <h1>One bad line in a weekly vendor payment batch can send crores to a fraudster.</h1>
+  <div class="p-grid">
+    <div class="wrong">
+      <b>Who:</b> the accounts-payable (AP) team of an Indian company, releasing a batch of vendor payments every week.
+      <div style="margin-top:12px"><b>What goes wrong:</b></div>
+      <ul>
+        <li>An invoice is <b>paid twice</b>, often typed differently (<code>INV-0042</code> vs <code>inv0042</code>).</li>
+        <li>Money goes to a <b>wrong or freshly changed bank account</b> that nobody confirmed.</li>
+        <li>A fraudster emails from a <b>lookalike domain</b>: “we changed our bank, pay here”.</li>
+        <li>Today this is checked <b>by hand, in spreadsheets, against a deadline</b>.</li>
+      </ul>
+    </div>
+    <div class="stats4">
+      <div class="card stat"><b>79%</b><span>of organisations faced attempted or actual payments fraud in 2024; email compromise was the top route (63%).</span><i>AFP Payments Fraud &amp; Control Survey 2025</i></div>
+      <div class="card stat"><b>74%</b><span>were hit by business email compromise in 2025, up from 63% a year earlier.</span><i>AFP Payments Fraud &amp; Control Survey 2026</i></div>
+      <div class="card stat"><b>$2.77 bn</b><span>lost to business email compromise in 2024, in complaints to the FBI alone.</span><i>FBI IC3 Internet Crime Report 2024</i></div>
+      <div class="card stat"><b>0.8–2%</b><span>of payments are duplicates or errors. On ₹100 cr a year, that is ₹80 lakh–₹2 cr.</span><i>APQC benchmark (₹ example is ours)</i></div>
+    </div>
   </div>
-  <p class="note">Our hard sample batch, run live on TrueForge with Claude Haiku 5.5 via the TrueFoundry AI Gateway.</p>
-  <div class="foot"><span>Team TM-55B1C632C89 · Siddhant, Vanshika, Sonal, Mohit and Vikas</span><span>Forge-a-thon Finale · 16 Dec 2026</span></div>
+  <div class="cases">
+    <div class="card"><b class="amt">₹2.16 cr</b><b>Dr. Reddy’s, Nov 2025.</b> A spoofed supplier email gave new bank details; the payment went to a mule account. (Later recovered by police.)</div>
+    <div class="card"><b class="amt">₹2.10 cr</b><b>Yash Highvoltage, Mar 2026.</b> Fraudsters posing as a regular supplier asked to “update our bank account”. Disclosed to BSE.</div>
+    <div class="card"><b class="amt">₹10.45 lakh</b><b>Pune engineering firm.</b> The supplier’s domain was changed from <code>.com</code> to <code>.cam</code> in a bank-change email.</div>
+  </div>
+  <div class="foot"><span>Sources: financialprofessionals.org (AFP 2025, 2026) · ic3.gov via Nacha / Proofpoint · apqc.org via CFO.com · medicaldialogues.in, deccanherald.com · tradebrains.in (BSE filing) · the420.in</span><span>1</span></div>
 </section>
 
+<!-- 2. Solution -->
 <section class="slide">
-  <h2>Accounts payable releases a batch every week. One bad line can send lakhs to a fraudster.</h2>
+  <div class="kicker">Our solution</div>
+  <h2>Payment Run Guard checks the batch before the money leaves, and a person approves every payment.</h2>
+  <div class="pipe">
+    <div class="card"><h3>You upload</h3><ul>
+      <li><code>payment_batch.csv</code>: who to pay</li>
+      <li><code>batch_control.json</code>: expected total</li>
+      <li><code>vendor_master.csv</code>: correct bank, GSTIN, status</li>
+      <li><code>payment_history.csv</code>: already paid</li>
+      <li>Vendor emails (optional)</li></ul></div>
+    <div class="arrow">→</div>
+    <div class="card"><h3>The agent, on TrueForge</h3><ul>
+      <li>Runs 10 checks <b>in code</b> on every line</li>
+      <li>Sends a sub-agent to read each flagged vendor’s emails</li>
+      <li>Explains every hold with its <code>file:row</code> source</li>
+      <li>Pauses for <b>your approval</b> before paying</li></ul></div>
+    <div class="arrow">→</div>
+    <div class="card"><h3>You get (our hard sample, live)</h3>
+      <div class="verdict">
+        <div><b style="color:var(--hold)">₹6,40,116.66</b><span>held: 3 lines, each with reason and source</span></div>
+        <div><b style="color:var(--review)">₹41,511.49</b><span>1 line for a person to review</span></div>
+        <div><b style="color:var(--release)">₹14,86,637.09</b><span>8 clean lines paid, after approval</span></div>
+      </div>
+      <p class="muted" style="font-size:13px;margin-top:10px">Paid to a mock bank, or as real transfers in the Cashfree Payouts sandbox (test money only).</p>
+    </div>
+  </div>
   <div class="line">
     <div class="who"><b>Acme Traders</b><span>Line 1 · invoice AT/25-26/0201</span></div>
     <div class="amt">₹4,20,000</div>
-    <div class="why"><span class="tag hold">HOLD</span> Bank account changed 3 days before payment, never confirmed by callback; and an email from <b>acme-traders.co</b> (the vendor is <b>acmetraders.co</b>) asks to pay the new account.
+    <div class="why"><span class="tag hold">HOLD</span> Bank account changed 3 days before payment and never confirmed by a call; an email from <b>acme-traders.co</b> (the real domain is <b>acmetraders.co</b>) asks to pay the new account. The agent then drafts a verification request to the <b>real</b> domain, which also waits for approval.
       <span class="src">vendor_master.csv:2#bank_changed_on · emails/02_bank_change.txt:1#From</span></div>
   </div>
-  <div class="rules">
-    <div><span class="tag stop">STOP</span>C1 batch total ≠ control total, to the paisa</div>
-    <div><span class="tag hold">HOLD</span>R1 invoice already paid, even reformatted (inv0042 = INV-0042)</div>
-    <div><span class="tag hold">HOLD</span>R2 repeated in the batch · R4 bank or IFSC ≠ master</div>
-    <div><span class="tag hold">HOLD</span>R5 bank changed ≤30 days ago, no callback</div>
-    <div><span class="tag hold">HOLD</span>R6 GSTIN fails check digit · R7 vendor blocked or unknown</div>
-    <div><span class="tag hold">HOLD</span>R9 email from a lookalike domain mentions the vendor</div>
-    <div><span class="tag review">REVIEW</span>R3 same amount paid ≤7 days ago, other invoice</div>
-    <div><span class="tag review">REVIEW</span>R8 amount &gt; 3 × the vendor’s median</div>
+  <div class="outcomes">
+    <div class="card"><span class="tag stop">STOP</span><br>Batch does not add up to the control total. <b>Nothing is paid</b>; the agent asks for a corrected batch.</div>
+    <div class="card"><span class="tag hold">HOLD</span><br>Unsafe line. <b>Not paid</b>; the reason and source rows are shown.</div>
+    <div class="card"><span class="tag review">REVIEW</span><br>Suspicious line. <b>Not paid in this run</b>; a person decides.</div>
+    <div class="card"><span class="tag release">RELEASE</span><br>No check fired. <b>Paid only after</b> a person approves in TrueForge.</div>
   </div>
-  <div class="foot"><span>Inputs: payment_batch.csv · batch_control.json · vendor_master.csv · payment_history.csv · vendor emails</span><span>2</span></div>
+  <div class="foot"><span>All data is synthetic. No real money moves.</span><span>2</span></div>
 </section>
 
+<!-- 3. Rules -->
 <section class="slide">
-  <h2>The agent loop runs in a TrueForge session. Code decides; the model investigates and explains.</h2>
+  <div class="kicker">How each check is calculated</div>
+  <h2>Ten checks, all in plain code. The model never does the maths.</h2>
+  <div class="rgrid">
+    <div class="rule"><span class="tag stop">STOP</span><div><b>C1 Batch total.</b> Add up every amount in the batch. If it differs from the control total by even ₹0.01, the whole run stops.<span class="ex">Example: batch ₹10,00,001.00 vs control ₹10,00,000.00 → STOP, difference ₹1.00</span></div></div>
+    <div class="rule"><span class="tag hold">HOLD</span><div><b>R1 Already paid.</b> Clean the invoice number (capitals, drop spaces and symbols), then look for the same vendor + invoice in payment history.<span class="ex">inv0042 = INV-0042 → HOLD, cites the history row and its UTR</span></div></div>
+    <div class="rule"><span class="tag hold">HOLD</span><div><b>R2 Repeated in batch.</b> Same vendor + same cleaned invoice appears earlier in this batch. The first one is kept, the rest held.<span class="ex">Lines 4 and 9 both AT/25-26/0201 → line 9 HOLD</span></div></div>
+    <div class="rule"><span class="tag review">REVIEW</span><div><b>R3 Possible duplicate.</b> Same vendor was paid the <b>same amount</b> under a different invoice 0–7 days before the payment date.<span class="ex">7 days → REVIEW · 8 days → nothing</span></div></div>
+    <div class="rule"><span class="tag hold">HOLD</span><div><b>R4 Bank mismatch.</b> Compare the line’s account number (digits only) and IFSC with the vendor master. Any difference holds.<span class="ex">Batch …4471 vs master …4417 → HOLD</span></div></div>
+    <div class="rule"><span class="tag hold">HOLD</span><div><b>R5 Fresh bank change.</b> Master shows the bank changed 0–30 days before payment <b>and</b> nobody confirmed it by callback.<span class="ex">30 days → HOLD · 31 days, or callback done → nothing</span></div></div>
+    <div class="rule"><span class="tag hold">HOLD</span><div><b>R6 Invalid GSTIN.</b> Check the 15-character pattern, then recompute the last (check) character from the first 14 using the official mod-36 formula.<span class="ex">27AAPFU0939F1ZV valid · …1ZW → HOLD</span></div></div>
+    <div class="rule"><span class="tag hold">HOLD</span><div><b>R7 Vendor status.</b> Vendor is inactive, blocked, or not in the vendor master at all.<span class="ex">status = blocked → HOLD on every line for that vendor</span></div></div>
+    <div class="rule"><span class="tag review">REVIEW</span><div><b>R8 Unusual amount.</b> Take the median of the vendor’s past payments (needs ≥ 3). Flag if this amount is <b>more than 3×</b> that median.<span class="ex">Median ₹20,000: ₹60,000 → nothing · ₹60,000.01 → REVIEW</span></div></div>
+    <div class="rule"><span class="tag hold">HOLD</span><div><b>R9 Lookalike email.</b> For each email naming the vendor, count the letter edits between the sender’s domain and the real one. 1–2 edits = lookalike.<span class="ex">acme-traders.co vs acmetraders.co = 1 edit → HOLD · gmail.com → no R9 · no emails → “R9 not checked” warning</span></div></div>
+  </div>
+  <p class="rnote">A line can match several checks and takes the strictest outcome: <b>STOP &gt; HOLD &gt; REVIEW &gt; RELEASE</b>. Every result carries <code>file:row#column</code> references, so a judge can recompute any answer by hand using <code>docs/RUBRIC.md</code>.</p>
+  <div class="foot"><span>Code: packages/engine/src/rules.ts · gstin.ts · normalize.ts</span><span>3</span></div>
+</section>
+
+<!-- 4. Architecture -->
+<section class="slide">
+  <div class="kicker">Architecture</div>
+  <h2>Code decides, the model explains, a person approves.</h2>
+  <svg class="arch" viewBox="0 0 1152 392" role="img" aria-label="Architecture diagram">
+    <defs>
+      <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5d6b66"/></marker>
+    </defs>
+    <style>
+      .bx { fill: #fff; stroke: #d9e1de; stroke-width: 1.5; }
+      .bxa { fill: #e9f3f1; stroke: #0b6b60; stroke-width: 2; }
+      .tf { fill: #f6faf9; stroke: #0b6b60; stroke-width: 2; stroke-dasharray: 6 4; }
+      .t { font-size: 15px; font-weight: 700; }
+      .s { font-size: 12.5px; fill: #5d6b66; }
+      .ta { font-size: 15px; font-weight: 700; fill: #0b6b60; }
+      .ln { stroke: #5d6b66; stroke-width: 1.6; fill: none; }
+      .lb { font-size: 11.5px; fill: #5d6b66; }
+      .gn { fill: #0b6b60; } .gt { font-size: 11px; font-weight: 700; fill: #fff; }
+    </style>
+
+    <!-- Inputs -->
+    <rect class="bx" x="0" y="0" width="420" height="50" rx="10"/>
+    <text class="t" x="14" y="21">Input files</text>
+    <text class="s" x="14" y="39">batch · control total · vendor master · history · emails</text>
+    <path class="ln" d="M95,50 V108" marker-end="url(#ah)"/>
+
+    <!-- Web app -->
+    <rect class="bx" x="0" y="112" width="190" height="170" rx="10"/>
+    <text class="t" x="14" y="137">Web app</text>
+    <text class="s" x="14" y="155">React · our UI</text>
+    <text class="s" x="14" y="182">Upload files</text>
+    <text class="s" x="14" y="201">Live timeline of the run</text>
+    <text class="s" x="14" y="220">Approve / reject card</text>
+    <text class="s" x="14" y="239">Click a source → row</text>
+    <text class="s" x="14" y="258">“Open in TrueForge”</text>
+    <text class="lb" x="14" y="306">AP reviewer approves here</text>
+
+    <!-- Server -->
+    <rect class="bx" x="240" y="112" width="190" height="170" rx="10"/>
+    <text class="t" x="254" y="137">Run server</text>
+    <text class="s" x="254" y="155">Express + SQLite</text>
+    <text class="s" x="254" y="182">Starts a session per run</text>
+    <text class="s" x="254" y="201">Relays approvals</text>
+    <text class="s" x="254" y="220">Stores every event</text>
+    <text class="s" x="254" y="239">(replay after restart)</text>
+    <text class="s" x="254" y="258">Retry + model fallback</text>
+    <path class="ln" d="M190,197 H236" marker-end="url(#ah)" marker-start="url(#ah)"/>
+    <text class="lb" x="193" y="190">SSE</text>
+
+    <!-- TrueForge -->
+    <rect class="tf" x="480" y="0" width="306" height="392" rx="14"/>
+    <text class="ta" x="496" y="24">TrueForge</text>
+    <text class="s" x="580" y="24">agent platform (local :8790)</text>
+    <rect class="bx" x="494" y="38" width="278" height="62" rx="9"/>
+    <text class="t" x="506" y="61">Agent session: payment-run-guard</text>
+    <text class="s" x="506" y="80">Registry agent · playbook SKILL.md · temp 0</text>
+    <rect class="bx" x="494" y="112" width="278" height="62" rx="9"/>
+    <text class="t" x="506" y="135">vendor-investigator × N</text>
+    <text class="s" x="506" y="154">Dynamic sub-agents, in parallel, read-only</text>
+    <rect class="bxa" x="494" y="186" width="278" height="62" rx="9"/>
+    <text class="ta" x="506" y="209">Tool approval gate</text>
+    <text class="s" x="506" y="228">Pauses both bank tools for a human</text>
+    <rect class="bx" x="494" y="260" width="278" height="54" rx="9"/>
+    <text class="t" x="506" y="282">Ask user</text>
+    <text class="s" x="506" y="300">On STOP: asks instead of guessing</text>
+    <rect class="bx" x="494" y="326" width="278" height="54" rx="9"/>
+    <text class="t" x="506" y="348">Event stream + token metrics</text>
+    <text class="s" x="506" y="366">Turns, tool calls, cost per run</text>
+    <path class="ln" d="M430,197 H476" marker-end="url(#ah)" marker-start="url(#ah)"/>
+    <text class="lb" x="434" y="190">REST</text>
+
+    <!-- Gateway -->
+    <rect class="bx" x="862" y="0" width="290" height="84" rx="10"/>
+    <text class="t" x="876" y="24">TrueFoundry AI Gateway</text>
+    <text class="s" x="876" y="45">Claude Haiku 5.5 (primary)</text>
+    <text class="s" x="876" y="63">→ Sonnet 5.5 → GPT-6.2 Sol (fallback)</text>
+    <path class="ln" d="M786,42 H858" marker-end="url(#ah)"/>
+    <text class="lb" x="796" y="35">models</text>
+
+    <!-- ap-mcp -->
+    <rect class="bx" x="862" y="100" width="290" height="140" rx="10"/>
+    <text class="t" x="876" y="124">ap-mcp · 6 MCP tools</text>
+    <text class="s" x="876" y="144">load_inputs · run_checks</text>
+    <text class="s" x="876" y="162">read_vendor_emails · check_domain</text>
+    <text class="s" x="876" y="180">validate_draft · save_investigator_note</text>
+    <rect class="bxa" x="876" y="192" width="262" height="36" rx="7"/>
+    <text class="s" x="888" y="215" style="fill:#0b6b60;font-weight:700">Rules engine: C1, R1–R9, pure code</text>
+    <path class="ln" d="M786,150 H858" marker-end="url(#ah)"/>
+    <text class="lb" x="796" y="143">MCP</text>
+
+    <!-- bank-mock -->
+    <rect class="bx" x="862" y="256" width="290" height="136" rx="10"/>
+    <text class="t" x="876" y="280">bank-mock · 2 MCP tools</text>
+    <text class="s" x="876" y="300">release_payment_batch</text>
+    <text class="s" x="876" y="318">send_vendor_verification_request</text>
+    <text class="s" x="876" y="346">→ Mock bank (SQLite), or</text>
+    <text class="s" x="876" y="364">→ Cashfree Payouts sandbox</text>
+    <path class="ln" d="M772,217 H822 V320 H858" marker-end="url(#ah)"/>
+    <text class="lb" x="796" y="342">only</text>
+    <text class="lb" x="796" y="356">after</text>
+    <text class="lb" x="796" y="370">approval</text>
+
+    <!-- guard markers -->
+    <circle class="gn" cx="1140" cy="112" r="10"/><text class="gt" x="1136" y="116">1</text>
+    <circle class="gn" cx="1138" cy="194" r="10"/><text class="gt" x="1134" y="198">2</text>
+    <circle class="gn" cx="758" cy="198" r="10"/><text class="gt" x="754" y="202">3</text>
+    <circle class="gn" cx="1140" cy="268" r="10"/><text class="gt" x="1136" y="272">4</text>
+    <circle class="gn" cx="840" cy="168" r="10"/><text class="gt" x="836" y="172">5</text>
+    <circle class="gn" cx="758" cy="124" r="10"/><text class="gt" x="754" y="128">6</text>
+  </svg>
+  <div class="guards">
+    <div data-n="1"><b>Bad files stop early.</b> <code>load_inputs</code> rejects malformed files with file, row and column, before any model call.</div>
+    <div data-n="2"><b>No invented numbers.</b> Rules run in code; <code>validate_draft</code> rejects any figure not in the results.</div>
+    <div data-n="3"><b>A person approves.</b> TrueForge pauses the payment and the verification email until approved.</div>
+    <div data-n="4"><b>Bank checks again.</b> Pays only RELEASE lines with a matching approval; no repeats, nothing on STOP; never production Cashfree.</div>
+    <div data-n="5"><b>Locked-down tools.</b> MCP on 127.0.0.1 with a bearer token and a per-run token; the model cannot choose another run.</div>
+    <div data-n="6"><b>Never trusts the attacker.</b> Sub-agents are read-only and ignore instructions in emails; verification goes to the master domain.</div>
+  </div>
+  <div class="foot"><span>apps/web · apps/server · packages/trueforge · packages/mcp · packages/engine</span><span>4</span></div>
+</section>
+
+<!-- 5. TrueForge depth -->
+<section class="slide">
+  <div class="kicker">TrueForge depth</div>
+  <h2>What each TrueForge feature does in our agent</h2>
   <div class="flow">
-    <div class="step"><span class="n">1</span><b>load_inputs</b><p>Validates the files; row-specific errors before any model call.</p></div>
-    <div class="step"><span class="n">2</span><b>run_checks</b><p>C1, R1–R9 in code. Every outcome carries file:row refs.</p></div>
-    <div class="step"><span class="n">3</span><b>Investigators</b><p>One subagent per flagged vendor, in parallel, reads its emails.</p></div>
-    <div class="step"><span class="n">4</span><b>validate_draft</b><p>Rejects any figure not in the results; the agent revises.</p></div>
-    <div class="step ap"><span class="n">5</span><b>Approve release</b><p>TrueForge pauses; the card lists exactly the clean lines.</p></div>
-    <div class="step ap"><span class="n">6</span><b>Approve verification</b><p>Callback request to the vendor-master domain only.</p></div>
+    <div class="step"><span class="n">1</span><b>load_inputs</b><p>Check the files; clear errors before any model call.</p></div>
+    <div class="step"><span class="n">2</span><b>run_checks</b><p>C1, R1–R9 in code, each with file:row.</p></div>
+    <div class="step"><span class="n">3</span><b>Investigators</b><p>One sub-agent per flagged vendor, in parallel.</p></div>
+    <div class="step"><span class="n">4</span><b>validate_draft</b><p>Summary rejected until every figure is real.</p></div>
+    <div class="step ap"><span class="n">5</span><b>Approve release</b><p>Pauses; card lists exactly the clean lines.</p></div>
+    <div class="step ap"><span class="n">6</span><b>Approve verification</b><p>Callback request to the real domain.</p></div>
   </div>
-  <div class="tf">
-    <div><b>Registry agent + sessions.</b> Each run is a session of <code>payment-run-guard</code>, streamed live and linked from the UI.</div>
-    <div><b>Two MCP servers.</b> <code>ap-mcp</code> (6 tools) and <code>bank-mock</code> (2 tools), per-run token via <code>x-tfg-mcp-headers</code>.</div>
-    <div><b>Tool approval.</b> Both bank tools require it; approve or reject from our UI.</div>
-    <div><b>Dynamic subagents.</b> Vendor investigators run side by side.</div>
-    <div><b>Ask user.</b> On a C1 stop the agent asks instead of guessing.</div>
-    <div><b>Gateway + fallback.</b> Haiku 5.5 → Sonnet 5.5 → GPT-6.2 Sol, each a fresh session.</div>
+  <div class="tfgrid">
+    <div class="card"><h3>Registry agent + sessions</h3><p>The agent is saved once in TrueForge; each payment run is a new session you can open and watch.</p><p class="how"><code>payment-run-guard</code> synced on start; “Open in TrueForge” on every run.</p></div>
+    <div class="card"><h3>MCP tools (2 servers, 8 tools)</h3><p>Tools are how the agent reads data and acts; it cannot touch files or the bank any other way.</p><p class="how"><code>ap-mcp</code>: 6 read/check tools · <code>bank-mock</code>: 2 action tools.</p></div>
+    <div class="card"><h3>Tool approval</h3><p>TrueForge stops before a risky tool runs and waits for a person to click approve or reject.</p><p class="how"><code>require_approval_for_tools</code>: release_payment_batch, send_vendor_verification_request.</p></div>
+    <div class="card"><h3>Dynamic sub-agents</h3><p>The main agent spawns helpers. Each reads one vendor’s emails and writes a short, factual note.</p><p class="how"><code>create_sub_agent</code> × flagged vendors, all in one message so they run in parallel.</p></div>
+    <div class="card"><h3>Ask user</h3><p>When the batch does not add up, the agent asks a multiple-choice question instead of guessing.</p><p class="how"><code>ask_user_question</code> on C1, answered from our UI.</p></div>
+    <div class="card"><h3>AI Gateway + fallback</h3><p>All model calls go through TrueFoundry’s gateway. If a model fails, the run moves to the next.</p><p class="how">Haiku 5.5 → Sonnet 5.5 → GPT-6.2 Sol; 429/5xx retried at 1 s and 3 s.</p></div>
+    <div class="card"><h3>Per-run MCP headers</h3><p>Each session passes its own token to the tools, so a tool always knows which run it serves.</p><p class="how"><code>x-tfg-mcp-headers</code> → <code>X-Run-Token</code>; static bearer auth too.</p></div>
+    <div class="card"><h3>Event stream + token metrics</h3><p>Every turn and tool call streams live to our UI and is stored, so a run can be replayed later.</p><p class="how">SSE events; <code>turn.update</code> tokens → cost per run.</p></div>
+    <div class="card"><h3>Skill playbook</h3><p>A written procedure the agent follows step by step: check, investigate, summarise, release, verify.</p><p class="how"><code>skills/payment-controls/SKILL.md</code>, embedded in the agent.</p></div>
   </div>
-  <div class="foot"><span>Playbook: skills/payment-controls/SKILL.md</span><span>3</span></div>
+  <div class="foot"><span>Agent spec: agents/payment-run-guard.yaml · temperature 0 · iteration limit 60</span><span>5</span></div>
 </section>
 
+<!-- 6. Results, cost, live run -->
 <section class="slide">
-  <h2>Built so a finance team could trust it with real payments.</h2>
-  <div class="grid3">
-    <div class="item"><h3>Approval enforced twice</h3><p>TrueForge pauses the call, and the mock bank refuses to pay unless an approved, unused request for exactly those lines exists.</p></div>
-    <div class="item"><h3>Only clean lines can move</h3><p>The bank rejects any line that is not RELEASE in the latest checks, any repeat payment, and everything on a stopped batch.</p></div>
-    <div class="item"><h3>No invented numbers</h3><p>The model never does arithmetic. Every amount, date and count in its summary must exist in the computed results.</p></div>
-    <div class="item"><h3>Every figure has a source</h3><p>Each reason links to <code>file:row#column</code>; click it to see the row highlighted.</p></div>
-    <div class="item"><h3>Never trusts the attacker</h3><p>Verification goes to the domain on the vendor master, never to the sender of the suspicious email.</p></div>
-    <div class="item"><h3>Stops and asks</h3><p>A control total off by ₹1 stops the run: nothing is released and the agent asks for a corrected batch.</p></div>
+  <div class="kicker">Accuracy, cost and the live run</div>
+  <h2>14 of 14 test cases correct, end to end, for under half a cent a run.</h2>
+  <div class="stats6">
+    <div><b>14 / 14</b><span>full agent through TrueForge<br><code>npm run eval:agent</code></span></div>
+    <div><b>14 / 14</b><span>rules engine<br><code>npm run eval</code></span></div>
+    <div><b>7–30 s</b><span>per run, from a STOP to 4 parallel investigators</span></div>
+    <div><b>&lt; $0.005</b><span>per run ($0.001–0.005) · $0.04 for all 14</span></div>
+    <div><b>~80%</b><span>of tokens served from the prompt cache</span></div>
   </div>
-  <div class="foot"><span>MCP servers bind to 127.0.0.1 with a bearer token · Cancel rejects pending approvals · Synthetic data only</span><span>4</span></div>
-</section>
-
-<section class="slide">
-  <h2>14 of 14 test cases correct, end to end, for under a cent a run.</h2>
-  <div class="stats">
-    <div><b>14 / 14</b><span>agent through TrueForge (<code>npm run eval:agent</code>)</span></div>
-    <div><b>14 / 14</b><span>rules engine (<code>npm run eval</code>)</span></div>
-    <div><b>7–30 s</b><span>per run</span></div>
-    <div><b>$0.04</b><span>for all 14 runs ($0.001–0.005 each)</span></div>
-  </div>
-  <table>
-    <tr><th>Model (all via TrueFoundry AI Gateway)</th><th>Role</th><th class="n">$/M tokens in / out</th><th>Why</th></tr>
-    <tr><td>Claude Haiku 5.5</td><td>Primary</td><td class="n">0.10 / 0.50</td><td>Passed all 14 at 1/20 of Sonnet’s price; ~80% of tokens cached</td></tr>
-    <tr><td>Claude Sonnet 5.5</td><td>Fallback 1</td><td class="n">2 / 10</td><td>Tested: primary failed at the gateway, run passed on Sonnet</td></tr>
-    <tr><td>GPT-6.2 Sol</td><td>Fallback 2</td><td class="n">2 / 10</td><td>A different vendor, so one outage does not stop a run</td></tr>
-  </table>
-  <div class="foot"><span>Cases: every rule, its boundaries, a ₹1 stop and two combined hard cases; expected answers come from injected faults, not our engine</span><span>5</span></div>
-</section>
-
-<section class="slide">
-  <div class="grid2" style="flex: 1">
+  <div class="r-grid">
     <div>
-      <h2>Live run on your inputs</h2>
-      <ol class="demo">
-        <li>Drop the four files (and emails) you built from <code>docs/RUBRIC.md</code>.</li>
-        <li>Start with the same prefilled instruction we use for our samples.</li>
-        <li>Watch the checks, investigators and summary stream in; open the TrueForge session.</li>
-        <li>Approve or reject the release in the approval card.</li>
-        <li>Check each hold against your hand-worked answer; click any source.</li>
-      </ol>
+      <div class="sub">Models (all via TrueForge and the TrueFoundry AI Gateway)</div>
+      <table>
+        <tr><th>Model</th><th>Role</th><th class="n">$/M in / out</th><th>Why</th></tr>
+        <tr><td>Claude Haiku 5.5</td><td>Primary</td><td class="n">0.10 / 0.50</td><td>Passed all 14 at 1/20 of Sonnet’s price</td></tr>
+        <tr><td>Claude Sonnet 5.5</td><td>Fallback 1</td><td class="n">2 / 10</td><td>Tested: primary failed, run passed on Sonnet</td></tr>
+        <tr><td>GPT-6.2 Sol</td><td>Fallback 2</td><td class="n">2 / 10</td><td>Other vendor: one outage cannot stop a run</td></tr>
+      </table>
+      <div class="sub">Why it is cheap and fast</div>
+      <ul class="tight">
+        <li>Code does the checks and the maths, so the model only reads emails and writes the summary.</li>
+        <li>Sub-agents run in parallel; the playbook is cached across turns.</li>
+        <li>Test cases come from injected faults, so expected answers do not depend on our engine. They cover every rule, its boundaries, a ₹1 stop and two combined hard cases.</li>
+        <li>Cashfree sandbox, 15 Dec: 8 approved lines became 8 transfers (7 SUCCESS, 1 PENDING).</li>
+      </ul>
     </div>
     <div>
-      <h2>Known limitations</h2>
-      <ul class="lim">
-        <li>CSV, JSON and text emails only: no PDF invoices or OCR. Up to 200 lines, 300 vendors, 2,000 history rows, 50 emails.</li>
-        <li>Lookalike domains are caught at edit distance 1–2; homoglyphs or distant TLDs are left to the investigator.</li>
-        <li>Fixed thresholds (7 / 30 days, 3 × median); the bank and callbacks are mocks.</li>
-        <li>The playbook is embedded in the agent instructions, because TrueForge loads skills only from Git into a sandbox.</li>
-        <li>The cost column is an estimate; the gateway’s Metrics page is the bill.</li>
+      <div class="sub">Live run on your inputs</div>
+      <ol class="demo">
+        <li>Build a case from <code>docs/RUBRIC.md</code> and work out the answer by hand.</li>
+        <li>Upload it and start with the same prefilled instruction as our samples.</li>
+        <li>Watch checks, investigators and summary stream in; open the TrueForge session.</li>
+        <li>Approve or reject the release; click any source to check it.</li>
+      </ol>
+      <div class="sub">Known limitations</div>
+      <ul class="tight">
+        <li>CSV, JSON and text emails only (no PDF/OCR); up to 200 lines, 300 vendors, 2,000 history rows.</li>
+        <li>Lookalikes caught at 1–2 edits; homoglyphs and distant domains are left to the investigator. No emails uploaded → R9 cannot run, and the result says so.</li>
+        <li>Fixed thresholds (7 / 30 days, 3× median). Callbacks are mocked; Cashfree sandbox pays only test accounts.</li>
+        <li>Playbook embedded in the agent (TrueForge loads skills only from Git). Cost is our estimate; the gateway bill was ≈8% higher.</li>
       </ul>
     </div>
   </div>
-  <div class="foot"><span>github.com/Sidd-R/Payment-Run-Guard · tag finale</span><span>6</span></div>
+  <div class="foot"><span>github.com/Sidd-R/Payment-Run-Guard · tag finale · Team TM-55B1C632C89 · Siddhant, Vanshika, Sonal, Mohit and Vikas</span><span>6</span></div>
 </section>
 
 </body>

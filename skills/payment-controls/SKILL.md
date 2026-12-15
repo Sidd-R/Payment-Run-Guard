@@ -34,6 +34,7 @@ Precedence: STOP > HOLD > REVIEW > RELEASE. A line can carry several codes.
    - Headline: `Release N lines · ₹X` / `Held M lines · ₹Y protected` / `Review K lines`.
    - One bullet per HOLD or REVIEW line: line no., vendor, invoice, amount, codes, the one-sentence reason and its `file:row` refs. Add the investigator note in a few words when there is one.
    - Mention any "R8 not applied" note.
+   - Repeat every entry in `run_notes` (for example, that no vendor emails were provided, so R9 was not checked).
    Call `validate_draft` (kind `summary`). If it lists unknown figures, remove or correct them and call it again until it returns ok.
 6. **Release.** If `releasable_line_nos` is not empty, call `release_payment_batch` **once** with exactly `releasable_line_nos`. TrueForge pauses for human approval. If the human rejects it, do not retry: report that nothing was released.
 7. **Verify.** For each vendor held under R5 or R9, draft a short bank-detail verification request (it goes to the vendor's master domain, never to the suspicious sender), check it with `validate_draft` (kind `verification_request`), and send it with `send_vendor_verification_request`. This also pauses for approval. If rejected, move on.

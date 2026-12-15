@@ -30,6 +30,7 @@ export function resultsView(r: Results, datasetId: string): unknown {
       outcome: l.outcome, codes: l.codes, source: refText({ file: 'payment_batch.csv', row: l.row }),
       reasons: l.hits.map((h) => ({ code: h.code, reason: h.reason, refs: h.refs.map(refText) })), notes: l.notes,
     })),
+    run_notes: r.run_notes ?? [],
     releasable_line_nos: r.stop ? [] : r.lines.filter((l) => l.outcome === 'RELEASE').map((l) => l.line_no),
     vendors_to_investigate: r.stop ? [] : [...new Set(r.lines.filter((l) => l.outcome === 'HOLD' || l.outcome === 'REVIEW').map((l) => l.vendor_id))],
   };

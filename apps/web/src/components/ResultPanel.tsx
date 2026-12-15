@@ -48,6 +48,12 @@ export function ResultPanel({ results, summary, notes, payments, verifications, 
         </section>
       )}
 
+      {(results.run_notes ?? []).map((n, i) => (
+        <p key={i} role="note" className="flex items-start gap-2 rounded-xl border border-review/40 bg-card px-4 py-3 text-sm">
+          <ShieldAlert className="mt-0.5 size-4 shrink-0 text-review" aria-hidden />{n}
+        </p>
+      ))}
+
       {summary && (
         <section aria-labelledby="summary-title" className="rounded-xl border bg-card p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
