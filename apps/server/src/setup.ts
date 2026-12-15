@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parse } from 'yaml';
-import { apEndpoint, bankEndpoint, cashfreeRail, mockRail, RunContext, startMcpServer, type BankEndpoint, type PayoutRail, type RunningMcpServer, type Store } from '@prg/mcp';
+import { apEndpoint, bankEndpoint, cashfreeRail, mockRail, RunContext, startMcpServer, type PayoutRail, type RunningMcpServer, type Store } from '@prg/mcp';
 import { TrueForgeClient, type WireAgentSpec } from '@prg/trueforge';
 import { ROOT, type Config } from './config.ts';
 
@@ -21,8 +21,6 @@ export function renderAgentSpec(model: string): { name: string; description: str
 export interface Wiring {
   mcp: RunningMcpServer;
   mcpToken: string;
-  /** The bank's release with every check, for paying REVIEW lines a person overrode. */
-  release: BankEndpoint['release'];
 }
 
 /** The payout rail chosen in .env. Cashfree is sandbox-only; missing keys stop startup with the fix. */
@@ -38,7 +36,7 @@ export async function startMcp(store: Store, cfg: Config): Promise<Wiring> {
   const rc = new RunContext(store);
   const bank = bankEndpoint(rc, payoutRail(cfg));
   const mcp = await startMcpServer({ port: cfg.mcpPort, token: mcpToken, endpoints: [apEndpoint(rc), bank] });
-  return { mcp, mcpToken, release: bank.release };
+  return { mcp, mcpToken };
 }
 
 /** Idempotent: re-register MCP servers (fresh static token each boot) and sync the agent. */

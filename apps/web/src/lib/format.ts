@@ -28,3 +28,6 @@ export const STATUS_LABEL: Record<string, string> = {
   failed: 'Failed',
   cancelled: 'Cancelled',
 };
+
+/** The prefilled instruction (same text as the server's STANDARD_INSTRUCTION). */
+export const STANDARD_INSTRUCTION = 'Review this payment batch before release. Hold anything unsafe, explain every hold with its source rows, and release only the clean payments after my approval.';

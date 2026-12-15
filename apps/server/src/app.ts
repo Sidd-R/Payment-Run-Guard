@@ -1,11 +1,10 @@
 /** REST + SSE API. */
-import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
 import { ValidationError, type Results } from '@prg/engine';
-import type { BankEndpoint, Store, RunRow } from '@prg/mcp';
+import type { Store, RunRow } from '@prg/mcp';
 import type { TrueForgeClient } from '@prg/trueforge';
 import { ROOT, STANDARD_INSTRUCTION, type Config } from './config.ts';
 import type { BusEvent, RunManager } from './runner.ts';
@@ -29,8 +28,6 @@ export interface AppDeps {
   tf: TrueForgeClient;
   cfg: Config;
   mcpUrl: string;
-  /** The bank's release with every check; without it overridden lines cannot be paid from the app. */
-  release?: BankEndpoint['release'];
 }
 
 const MIN_REASON = 10;
@@ -204,70 +201,25 @@ export function createApp(d: AppDeps): express.Express {
     res.json({ ok: true });
   });
 
-  /**
-   * Manual review override: a person clears a REVIEW line with a written reason. Only REVIEW lines (never HOLD or a
-   * C1 stop), only once the run has completed. The rule result stays REVIEW; paying is a separate, confirmed step that
-   * goes through every bank check. The agent has no tool for this.
-   */
-  const overridable = (req: Request, res: Response): { run: RunRow; results: Results } | null => {
-    const run = d.store.getRun(String(req.params.id));
-    if (!run) { res.status(404).json({ error: 'run not found' }); return null; }
-    const results = d.store.latestResults<Results>(run.id);
-    if (run.status !== 'completed' || d.runner.isLive(run.id) || !results) { res.status(409).json({ error: 'Overrides are only possible after the run has completed.' }); return null; }
-    if (results.stop) { res.status(409).json({ error: 'The batch is stopped (C1). Nothing in it can be overridden.' }); return null; }
-    return { run, results };
-  };
-
-  app.post('/api/runs/:id/overrides', (req, res) => {
-    const ok = overridable(req, res);
-    if (!ok) return;
-    const body = (req.body ?? {}) as { line_no?: unknown; reason?: unknown; by?: unknown };
-    const lineNo = Number(body.line_no);
-    const reason = String(body.reason ?? '').trim();
-    const by = String(body.by ?? '').trim();
-    const line = ok.results.lines.find((l) => l.line_no === lineNo);
-    if (!line) { res.status(400).json({ error: `Line ${String(body.line_no)} is not in this batch.` }); return; }
-    if (line.outcome !== 'REVIEW') { res.status(409).json({ error: `Only REVIEW lines can be overridden. Line ${lineNo} is ${line.outcome}.` }); return; }
-    if (reason.length < MIN_REASON) { res.status(400).json({ error: `Write a reason of at least ${MIN_REASON} characters (what you checked and why it is safe).` }); return; }
-    if (!by || by.length > 80) { res.status(400).json({ error: 'Your name is required (up to 80 characters).' }); return; }
-    if (reason.length > 1000) { res.status(400).json({ error: 'The reason is too long (1000 characters at most).' }); return; }
-    if (d.store.payments(ok.run.id).some((p) => p.line_no === lineNo)) { res.status(409).json({ error: `Line ${lineNo} is already paid.` }); return; }
-    if (d.store.activeOverrides(ok.run.id).has(lineNo)) { res.status(409).json({ error: `Line ${lineNo} is already overridden.` }); return; }
-    const row = d.store.addOverride({ id: `OVR-${randomBytes(4).toString('hex').toUpperCase()}`, run_id: ok.run.id, line_no: lineNo, reason, by_name: by });
-    res.status(201).json({ override: row });
+  app.post('/api/runs/:id/release-reviewed', (req, res) => {
+    const { line_nos, reason, by } = (req.body ?? {}) as { line_nos?: unknown; reason?: unknown; by?: unknown };
+    if (!Array.isArray(line_nos) || !line_nos.every((n) => Number.isSafeInteger(n))) { res.status(400).json({ error: 'line_nos must be a list of line numbers' }); return; }
+    if (typeof reason !== 'string' || reason.trim().length < MIN_REASON) { res.status(400).json({ error: `Write a reason of at least ${MIN_REASON} characters.` }); return; }
+    if (reason.trim().length > 1000) { res.status(400).json({ error: 'The reason is too long (1000 characters at most).' }); return; }
+    if (typeof by !== 'string' || !by.trim() || by.trim().length > 80) { res.status(400).json({ error: 'Your name is required (up to 80 characters).' }); return; }
+    d.runner.releaseReviewed(req.params.id, line_nos as number[], reason.trim(), by.trim());
+    res.status(202).json({ ok: true });
   });
 
   app.delete('/api/runs/:id/overrides/:lineNo', (req, res) => {
     const run = d.store.getRun(req.params.id);
     if (!run) { res.status(404).json({ error: 'run not found' }); return; }
+    if (run.status !== 'completed' || d.runner.isLive(run.id)) { res.status(409).json({ error: 'Overrides can only be undone after the run has completed.' }); return; }
     const lineNo = Number(req.params.lineNo);
+    if (!Number.isSafeInteger(lineNo)) { res.status(400).json({ error: 'lineNo must be a line number.' }); return; }
     if (d.store.payments(run.id).some((p) => p.line_no === lineNo)) { res.status(409).json({ error: `Line ${lineNo} is already paid, so its override cannot be undone.` }); return; }
     if (!d.store.revokeOverride(run.id, lineNo)) { res.status(404).json({ error: `Line ${lineNo} has no active override.` }); return; }
     res.json({ ok: true });
-  });
-
-  // JSON body with confirm: true, so another website cannot trigger a payment with a plain form post.
-  app.post('/api/runs/:id/overrides/release', async (req, res) => {
-    if ((req.body as { confirm?: unknown } | undefined)?.confirm !== true) { res.status(400).json({ error: 'confirm must be true' }); return; }
-    const ok = overridable(req, res);
-    if (!ok) return;
-    if (!d.release) { res.status(503).json({ error: 'The bank is not connected to this server.' }); return; }
-    const paid = new Set(d.store.payments(ok.run.id).map((p) => p.line_no));
-    const lineNos = [...d.store.activeOverrides(ok.run.id).keys()].filter((n) => !paid.has(n)).sort((a, b) => a - b);
-    if (!lineNos.length) { res.status(400).json({ error: 'There are no overridden lines waiting to be paid.' }); return; }
-    // The person's confirmation is the approval for exactly these lines; the bank checks and consumes it.
-    const approvalId = `manual-${randomBytes(6).toString('hex')}`;
-    d.store.addApproval({ id: approvalId, run_id: ok.run.id, turn_id: 'manual', thread_id: 'manual-override', tool_call_id: approvalId, tool: 'release_payment_batch', args_json: JSON.stringify({ line_nos: lineNos }) });
-    d.store.decideApproval(approvalId, 'approved');
-    const out = await d.release(ok.run, lineNos);
-    const message = out.content.map((c) => (c.type === 'text' ? c.text : '')).join('\n');
-    // If the bank did not use it (refused, or used an older identical approval), close it so it can never pay later.
-    d.store.db.prepare("UPDATE approvals SET status = 'rejected' WHERE id = ? AND status = 'approved'").run(approvalId);
-    if (out.isError) {
-      res.status(409).json({ error: message });
-      return;
-    }
-    res.json({ line_nos: lineNos, result: JSON.parse(message) as unknown });
   });
 
   app.post('/api/runs/:id/cancel', async (req, res) => {

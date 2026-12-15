@@ -13,7 +13,7 @@ const id = (prefix: string): string => `${prefix}-${randomBytes(4).toString('hex
 export const BANK_TOOLS = ['release_payment_batch', 'send_vendor_verification_request'] as const;
 
 export interface BankEndpoint extends McpEndpointDef {
-  /** Pay lines of a run with every bank check; used by the tool and by a person releasing overridden REVIEW lines. */
+  /** Invoke the same checked release path without exposing a separate API payment workflow. */
   release(run: RunRow, lineNos: number[]): Promise<CallToolResult>;
 }
 
@@ -80,7 +80,7 @@ export function bankEndpoint(rc: RunContext, rail: PayoutRail = mockRail): BankE
 
   const release: McpToolDef = {
     name: 'release_payment_batch',
-    description: `Release (pay) the given batch lines through the ${rail.name === 'mock' ? 'mock bank' : 'Cashfree Payouts sandbox (test money only)'}. Requires human approval. Only lines whose outcome is RELEASE in the latest run_checks result are accepted (REVIEW lines only after a person overrides them in the app, which the agent cannot do); and never an invoice already paid in another run; anything else is refused. Returns one receipt per line with its payout status; lines the rail did not pay are listed as not paid.`,
+    description: `Release (pay) the given batch lines through the ${rail.name === 'mock' ? 'mock bank' : 'Cashfree Payouts sandbox (test money only)'}. Requires human approval. Only lines whose outcome is RELEASE in the latest run_checks result are accepted, plus REVIEW lines that the human reviewer chose to release anyway in the app; never an invoice already paid in another run; anything else (HOLD, STOP, other REVIEW lines) is refused. Returns one receipt per line with its payout status; lines the rail did not pay are listed as not paid.`,
     inputSchema: { line_nos: z.array(z.number().int()).min(1) },
     annotations: { readOnlyHint: false, destructiveHint: true },
     handler: guard(async (a, ctx) => releaseLines(rc.run(ctx), (a.line_nos as number[]) ?? [])),

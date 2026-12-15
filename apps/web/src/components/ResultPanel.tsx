@@ -1,8 +1,8 @@
 import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { Anomaly, Results, SourceRef } from '@prg/engine';
-import type { OverrideRow, Payment, VendorRisk, VerificationRequest } from '@/lib/api';
-import { OverrideBar, OverrideForm, OverrideNote } from './Override';
+import type { OverrideRow, Payment, VendorRisk } from '@/lib/api';
+import { OverrideNote } from './Override';
 import { AmountChart, DomainDiff } from './Charts';
 import { RiskReason, RiskTag } from './RiskTag';
 import { SummaryText } from './SummaryText';
@@ -10,6 +10,7 @@ import { formatInr } from '@/lib/format';
 import { Figure } from './Figure';
 import { CodeChip, OutcomePill } from './Pills';
 import { RefLink } from './SourceSheet';
+import { ReviewQueue, type ReleaseAnywayState } from './ReviewQueue';
 
 const ORDER = { STOP: 0, HOLD: 1, REVIEW: 2, RELEASE: 3 } as const;
 
@@ -28,29 +29,29 @@ function PatternNote({ a, onOpen }: { a: Anomaly; onOpen: (r: SourceRef) => void
   );
 }
 
-/** Manual review override actions; only given once the run has completed. */
+/** Override actions are only available once the follow-up turn has finished. */
 export interface OverrideActions {
-  add: (lineNo: number, reason: string, by: string) => Promise<void>;
   undo: (lineNo: number) => Promise<void>;
-  pay: () => Promise<void>;
 }
 
-export function ResultPanel({ results, summary, notes, risk = {}, payments, verifications, overrides = [], actions, onOpen }: {
+export function ResultPanel({ runId, results, summary, notes, risk = {}, payments, overrides = [], actions, releaseAnyway, onReleaseAnyway, onOpen }: {
+  runId: string;
   results: Results;
   risk?: Record<string, VendorRisk>;
   summary: { text: string; validated?: boolean } | null;
   notes: Record<string, string>;
   payments: Payment[];
-  verifications: VerificationRequest[];
   overrides?: OverrideRow[];
   actions?: OverrideActions;
+  /** Release anyway is enabled only once the run has finished its own releases and emails. */
+  releaseAnyway: ReleaseAnywayState;
+  onReleaseAnyway: (lineNo: number, reason: string, by: string) => Promise<void>;
   onOpen: (r: SourceRef) => void;
 }) {
+  const overrideByLine = new Map(overrides.filter((o) => !o.revoked_at).map((o) => [o.line_no, o]));
   const h = results.headline;
   const paid = new Map(payments.map((p) => [p.line_no, p]));
   const paidTotal = payments.reduce((s, p) => s + p.amount_paise, 0);
-  const active = new Map(overrides.filter((o) => !o.revoked_at).map((o) => [o.line_no, o]));
-  const toPay = results.lines.filter((l) => active.has(l.line_no) && !paid.has(l.line_no));
   const lines = [...results.lines].sort((a, b) => ORDER[a.outcome] - ORDER[b.outcome] || a.line_no - b.line_no);
 
   return (
@@ -89,9 +90,10 @@ export function ResultPanel({ results, summary, notes, risk = {}, payments, veri
         </section>
       )}
 
+      <ReviewQueue runId={runId} results={results} payments={payments} overrides={overrides} state={releaseAnyway} onRelease={onReleaseAnyway} onUndo={actions?.undo} onOpen={onOpen} />
+
       <section aria-labelledby="lines-title">
         <h2 id="lines-title" className="font-semibold">Payment lines</h2>
-        {actions && toPay.length > 0 && <OverrideBar count={toPay.length} amount={toPay.reduce((s, l) => s + l.amount, 0)} onPay={actions.pay} />}
         <div className="mt-2 overflow-x-auto rounded-xl border bg-card">
           <table className="w-full text-sm">
             <thead className="border-b text-left text-muted-foreground">
@@ -102,7 +104,7 @@ export function ResultPanel({ results, summary, notes, risk = {}, payments, veri
                 const note = notes[l.vendor_id];
                 const flagged = l.outcome === 'HOLD' || l.outcome === 'REVIEW';
                 const receipt = paid.get(l.line_no);
-                const override = active.get(l.line_no);
+                const override = overrideByLine.get(l.line_no);
                 return (
                   <tr key={l.line_no} id={`line-${l.line_no}`} className="scroll-mt-20 border-b align-top last:border-0 target:bg-accent/40">
                     <td className="num px-3 py-3">
@@ -141,7 +143,6 @@ export function ResultPanel({ results, summary, notes, risk = {}, payments, veri
                       {l.anomaly?.unusual && <PatternNote a={l.anomaly} onOpen={onOpen} />}
                       {note && flagged && <p className="mt-2 rounded-md bg-muted px-2.5 py-1.5 text-xs"><span className="font-medium">Investigator:</span> {note}</p>}
                       {override && <OverrideNote o={override} paid={Boolean(receipt)} onUndo={actions ? () => actions.undo(l.line_no) : undefined} />}
-                      {actions && l.outcome === 'REVIEW' && !override && !receipt && <OverrideForm lineNo={l.line_no} onSubmit={(reason, by) => actions.add(l.line_no, reason, by)} />}
                       {receipt && (
                         <p className="num mt-1 text-xs text-release">
                           {receipt.rail === 'cashfree-sandbox'
@@ -158,19 +159,6 @@ export function ResultPanel({ results, summary, notes, risk = {}, payments, veri
         </div>
       </section>
 
-      {verifications.length > 0 && (
-        <section aria-labelledby="ver-title" className="rounded-xl border bg-card p-5">
-          <h2 id="ver-title" className="font-semibold">Verification requests sent (mock outbox)</h2>
-          <ul className="mt-3 space-y-3 text-sm">
-            {verifications.map((v) => (
-              <li key={v.id}>
-                <p className="num font-medium">{v.id} to accounts@{v.to_domain} ({v.vendor_id})</p>
-                <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{v.message}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
     </div>
   );
 }

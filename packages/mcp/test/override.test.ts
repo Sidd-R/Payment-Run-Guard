@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { loadInputs, runChecks } from '@prg/engine';
 import { readCaseDir } from '../../../scripts/caseio.ts';
@@ -38,6 +39,23 @@ function setup() {
 }
 
 describe('review overrides in the store', () => {
+  it('migrates earlier release-anyway records into named, revocable audit rows', () => {
+    const file = join(tmp, `${randomUUID()}.sqlite`);
+    const legacy = new Database(file);
+    legacy.exec(`CREATE TABLE review_overrides (
+      run_id TEXT NOT NULL, line_no INTEGER NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (run_id, line_no)
+    );
+    INSERT INTO review_overrides VALUES ('run-1', 8, 'Called the vendor.', '2026-12-15T00:00:00.000Z');`);
+    legacy.close();
+
+    const store = new Store(file);
+    expect(store.overrides('run-1')).toMatchObject([{ line_no: 8, reason: 'Called the vendor.', by_name: 'Unknown (legacy override)', revoked_at: null }]);
+    expect(store.revokeOverride('run-1', 8)).toBe(true);
+    store.addOverride({ id: 'O2', run_id: 'run-1', line_no: 8, reason: 'Checked again, safe.', by_name: 'Ravi' });
+    expect(store.activeOverrides('run-1').get(8)?.by_name).toBe('Ravi');
+    store.db.close();
+  });
+
   it('keep every override for the audit trail and only one in force per line', () => {
     const { store, run } = setup();
     store.addOverride({ id: 'O1', run_id: run.id, line_no: 8, reason: 'Called the vendor on file.', by_name: 'Asha' });

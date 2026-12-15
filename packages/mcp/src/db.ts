@@ -1,4 +1,5 @@
 /** SQLite store shared by the API server and the MCP tools (one process, one file). */
+import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { normInvoice, type PriorPayment, type Results } from '@prg/engine';
 
@@ -130,6 +131,8 @@ export class Store {
     this.db.pragma('journal_mode = WAL');
     this.db.exec(SCHEMA);
     this.migratePayments();
+    this.migrateOverrides();
+    this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS review_overrides_active_once ON review_overrides (run_id, line_no) WHERE revoked_at IS NULL');
     this.db.exec(PAYMENT_INDEX);
   }
 
@@ -150,6 +153,25 @@ export class Store {
         seen.add(`${r.vendor_id}|${key}`);
         this.db.prepare('UPDATE mock_payments SET invoice_no = ?, invoice_key = ? WHERE receipt_id = ?').run(invoice, first ? key : null, r.receipt_id);
       }
+    })();
+  }
+
+  /** Add named, revocable audit records to databases created by the earlier release-anyway schema. */
+  private migrateOverrides(): void {
+    const cols = (this.db.pragma('table_info(review_overrides)') as Array<{ name: string }>).map((c) => c.name);
+    if (['id', 'by_name', 'revoked_at'].every((name) => cols.includes(name))) return;
+    this.db.transaction(() => {
+      this.db.exec('ALTER TABLE review_overrides RENAME TO review_overrides_legacy');
+      this.db.exec(`CREATE TABLE review_overrides (
+        id TEXT PRIMARY KEY, run_id TEXT NOT NULL, line_no INTEGER NOT NULL, reason TEXT NOT NULL, by_name TEXT NOT NULL,
+        created_at TEXT NOT NULL, revoked_at TEXT
+      )`);
+      const old = this.db.prepare('SELECT run_id, line_no, reason, created_at FROM review_overrides_legacy').all() as Array<{ run_id: string; line_no: number; reason: string; created_at: string }>;
+      const insert = this.db.prepare('INSERT INTO review_overrides VALUES (?, ?, ?, ?, ?, ?, NULL)');
+      for (const row of old) {
+        insert.run(randomUUID(), row.run_id, row.line_no, row.reason, 'Unknown (legacy override)', row.created_at);
+      }
+      this.db.exec('DROP TABLE review_overrides_legacy');
     })();
   }
 

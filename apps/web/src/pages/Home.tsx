@@ -6,12 +6,12 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api, ApiError, type Issue, type RunListItem } from '@/lib/api';
-import { formatCost, formatDuration, formatInr, formatTime } from '@/lib/format';
+import { STANDARD_INSTRUCTION, formatCost, formatDuration, formatInr, formatTime } from '@/lib/format';
 import { ResetBankButton, useMockBank } from '@/components/MockBank';
 import { StatusPill } from '@/components/Pills';
 import { cn } from '@/lib/utils';
 
-const STANDARD = 'Review this payment batch before release. Hold anything unsafe, explain every hold with its source rows, and release only the clean payments after my approval.';
+const STANDARD = STANDARD_INSTRUCTION;
 
 type SlotKey = 'payment_batch' | 'batch_control' | 'vendor_master' | 'payment_history';
 interface SlotDef { key: SlotKey; file: string; description: string; accept: string }

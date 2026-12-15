@@ -110,8 +110,7 @@ export const api = {
   startRun: (form: FormData) => call<{ id: string }>('/api/runs', { method: 'POST', body: form }),
   decide: (id: string, approvalId: string, decision: 'approve' | 'reject', reason?: string) => call(`/api/runs/${id}/approvals/${approvalId}`, json({ decision, reason })),
   answer: (id: string, callId: string, answer: string, threadId: string) => call(`/api/runs/${id}/questions/${callId}`, json({ answer, thread_id: threadId })),
+  releaseReviewed: (id: string, lineNos: number[], reason: string, by: string) => call(`/api/runs/${id}/release-reviewed`, json({ line_nos: lineNos, reason, by })),
   cancel: (id: string) => call(`/api/runs/${id}/cancel`, { method: 'POST' }),
-  override: (id: string, lineNo: number, reason: string, by: string) => call<{ override: OverrideRow }>(`/api/runs/${id}/overrides`, json({ line_no: lineNo, reason, by })),
   undoOverride: (id: string, lineNo: number) => call(`/api/runs/${id}/overrides/${lineNo}`, { method: 'DELETE' }),
-  payOverrides: (id: string) => call<{ line_nos: number[] }>(`/api/runs/${id}/overrides/release`, json({ confirm: true })),
 };

@@ -81,7 +81,7 @@ docs/             RUBRIC.md, INPUT_CARD.md, DECISIONS.md
 
 **Pattern score (advisory).** Each line gets a 0–100 score for how far its amount and payment timing sit from the vendor's own history (median and median absolute deviation; details in [`docs/RUBRIC.md`](docs/RUBRIC.md)). 50 or more is shown as unusual to the approver. It never changes an outcome.
 
-**Manual review override.** After a run has completed, a person can clear a REVIEW line (never HOLD or a C1 stop) with a written reason and their name (**Override review…** on the line). The check result stays REVIEW; the override is a separate record that can be undone until the line is paid. **Pay overridden lines** is a separate, confirmed step: the app records an approval for exactly those lines and pays through the same bank checks as the agent. The agent has no tool to override anything. Overrides appear in the audit report and in the CSV (`override_reason`, `override_by`, `override_at`). The app has no sign-in, so the name is typed in, not verified.
+**Release anyway (REVIEW only).** After a run has completed, a person can choose a REVIEW line (never HOLD or a C1 stop), provide their name and a written reason, and ask the same TrueForge session to release that exact line. The agent makes the follow-up call, but TrueForge pauses for a fresh human approval; the bank still applies every payment check. The original outcome remains REVIEW. The override can be undone after the follow-up finishes, provided the line has not been paid. Overrides appear in the audit report and CSV (`override_reason`, `override_by`, `override_at`). The app has no sign-in, so the name is typed in, not verified.
 
 **Dashboard** (`/dashboard`): totals released, held and in review, top flagged vendors and most common rules. Each batch id counts once, using its latest run.
 
@@ -96,7 +96,8 @@ docs/             RUBRIC.md, INPUT_CARD.md, DECISIONS.md
 
 **Trust and safety:**
 - Approval is enforced twice: TrueForge pauses the call, and the bank tool refuses to pay unless an approved, unused approval row for the same tool and the same arguments exists.
-- The bank refuses any line that is not RELEASE in the latest `run_checks` result (or a REVIEW line a person overrode in the app), any repeat payment, and everything on a C1 stop.
+- The bank refuses any line that is not RELEASE in the latest `run_checks` result (or a REVIEW line with an active human override), any repeat payment, and everything on a C1 stop.
+- **Release anyway (REVIEW only):** if the reviewer disagrees with a REVIEW flag (for example, the same amount really was a separate invoice), they select that line, provide their name and reason, and the same TrueForge session is asked to release it. TrueForge pauses for approval again. The bank pays a REVIEW line only if that human override is active; HOLD and STOP lines can never be released this way (fix the source data and run again).
 - Verification requests go to the vendor master's domain, never to the sender of a suspicious email.
 - Cancel rejects pending approvals and cancels the TrueForge session.
 - MCP servers bind to 127.0.0.1 and check a bearer token on every request; tools resolve the run from the per-run token, never from model-supplied ids.

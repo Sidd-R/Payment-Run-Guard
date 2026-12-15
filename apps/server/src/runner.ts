@@ -5,6 +5,7 @@
  * TrueForge. The agent loop itself lives in TrueForge.
  */
 import { EventEmitter } from 'node:events';
+import { randomUUID } from 'node:crypto';
 import type { Results } from '@prg/engine';
 import type { RunStatus, Store } from '@prg/mcp';
 import { AttemptFailed, MessageBuffer, TrueForgeClient, withFallback, type WireEvent } from '@prg/trueforge';
@@ -79,7 +80,7 @@ export class RunManager {
     const live: Live = { abort: new AbortController(), sessionId: '', turnId: '', cancelled: false, usageBase: { input: 0, cached: 0, output: 0 }, model: this.cfg.model, costBase: 0,
       headers: { 'x-tfg-mcp-headers': JSON.stringify({ 'ap-mcp': { 'X-Run-Token': run.run_token }, 'bank-mock': { 'X-Run-Token': run.run_token } }) } };
     this.live.set(runId, live);
-    const input = `${run.instruction}\n\n(Run ${runId}: the input files are already uploaded. Start with load_inputs.)`;
+    const input = `User's instruction: ${run.instruction}\n\n(Run ${runId}: the input files are already uploaded. Start with load_inputs.)`;
     try {
       const { value } = await withFallback([this.cfg.model, ...this.cfg.fallbackModels], async (model) => {
         const buffer = new MessageBuffer();
@@ -202,6 +203,66 @@ export class RunManager {
     this.record(runId, 'prg.approval_decided', { approval_id: approvalId, decision: approve ? 'approved' : 'rejected', reason });
     if (!live || !run?.trueforge_session_id) throw new Error('run is no longer live');
     await this.tf.answerApproval(run.trueforge_session_id, a.turn_id, a.thread_id, a.tool_call_id, approve, reason || 'Rejected by the reviewer.', live.headers);
+  }
+
+  /**
+   * "Release anyway" for REVIEW lines the reviewer disagrees with. Records the human override
+   * (the only thing that lets the bank pay a REVIEW line), then asks the agent, in a follow-up
+   * turn of the same TrueForge session, to call release_payment_batch, which pauses for approval
+   * as usual. HOLD and STOP lines can never be released this way.
+   */
+  releaseReviewed(runId: string, lineNos: number[], reason: string, byName: string): void {
+    const run = this.store.getRun(runId);
+    if (!run) throw new Error('run not found');
+    if (run.status !== 'completed') throw new Error('Release anyway is only available after the run has completed.');
+    if (this.live.has(runId)) throw new Error('The run is still in progress. Wait for it to finish, then release reviewed lines.');
+    if (!run.trueforge_session_id) throw new Error('This run has no TrueForge session to continue.');
+    const results = this.store.latestResults<Results>(runId);
+    if (!results) throw new Error('This run has no check results.');
+    if (results.stop) throw new Error('The run is stopped (C1); nothing can be released.');
+    if (!lineNos.length || new Set(lineNos).size !== lineNos.length) throw new Error('Give each line number once.');
+    if (reason.trim().length < 10 || reason.trim().length > 1000) throw new Error('Give a reason between 10 and 1000 characters; it is kept in the audit trail.');
+    if (!byName.trim() || byName.trim().length > 80) throw new Error('Your name is required (up to 80 characters).');
+    const byNo = new Map(results.lines.map((l) => [l.line_no, l]));
+    const notReview = lineNos.filter((n) => byNo.get(n)?.outcome !== 'REVIEW');
+    if (notReview.length) throw new Error(`Only REVIEW lines can be released anyway. Not REVIEW: ${notReview.map((n) => `line ${n} (${byNo.get(n)?.outcome ?? 'not in batch'})`).join(', ')}. Held lines are cleared by fixing the source data and running again.`);
+    const paid = new Set(this.store.payments(runId).map((p) => p.line_no));
+    const again = lineNos.filter((n) => paid.has(n));
+    if (again.length) throw new Error(`Already paid: line ${again.join(', ')}.`);
+    const alreadyOverridden = lineNos.filter((n) => this.store.activeOverrides(runId).has(n));
+    if (alreadyOverridden.length) throw new Error(`Already overridden: line ${alreadyOverridden.join(', ')}.`);
+
+    this.store.db.transaction(() => lineNos.forEach((lineNo) => this.store.addOverride({
+      id: randomUUID(), run_id: runId, line_no: lineNo, reason: reason.trim(), by_name: byName.trim(),
+    })))();
+    this.record(runId, 'prg.override', { line_nos: lineNos, reason: reason.trim(), by_name: byName.trim() });
+    const list = lineNos.join(', ');
+    const input = `The reviewer has read your summary and chose to release REVIEW line${lineNos.length === 1 ? '' : 's'} ${list} anyway. Their reason: "${reason.trim()}". `
+      + `The override by ${byName.trim()} is recorded in the app, so the bank will now accept ${lineNos.length === 1 ? 'this line' : 'these lines'}. `
+      + `Call release_payment_batch with exactly line_nos [${list}] and nothing else (it will pause for the reviewer's approval). Do not run any other tool and do not call validate_draft. `
+      + 'After the result, reply in one or two sentences saying which lines were paid or not paid.';
+    void this.followUp(runId, run, input).catch((err: unknown) => {
+      this.setStatus(runId, 'completed', { error: `Release anyway failed: ${err instanceof Error ? err.message : String(err)}` });
+    });
+  }
+
+  private async followUp(runId: string, run: NonNullable<ReturnType<Store['getRun']>>, input: string): Promise<void> {
+    const live: Live = { abort: new AbortController(), sessionId: run.trueforge_session_id!, turnId: '', cancelled: false,
+      usageBase: { input: run.input_tokens, cached: run.cache_read_tokens, output: run.output_tokens }, model: run.model ?? this.cfg.model, costBase: run.cost_usd,
+      headers: { 'x-tfg-mcp-headers': JSON.stringify({ 'ap-mcp': { 'X-Run-Token': run.run_token }, 'bank-mock': { 'X-Run-Token': run.run_token } }) } };
+    this.live.set(runId, live);
+    try {
+      this.setStatus(runId, 'running', { error: null });
+      const buffer = new MessageBuffer();
+      const terminal = await this.tf.streamTurn(live.sessionId, input, (e, turnId) => this.onEvent(runId, live, buffer, e, turnId), { signal: live.abort.signal, headers: live.headers });
+      if (!live.cancelled && terminal.status === 'error') throw new Error(terminal.message ?? 'turn failed');
+      this.setStatus(runId, 'completed');
+    } catch (err) {
+      if (live.cancelled) { this.setStatus(runId, 'completed'); return; }
+      throw err;
+    } finally {
+      this.live.delete(runId);
+    }
   }
 
   async answer(runId: string, callId: string, text: string, threadId = 'main'): Promise<void> {
