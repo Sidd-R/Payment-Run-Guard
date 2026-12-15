@@ -2,7 +2,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadInputs, runChecks, type PriorPayment, type Results } from '@prg/engine';
 import { ROOT } from '../src/config.ts';
-import { buildDashboard, type DashboardPayment, type DashboardRun } from '../src/dashboard.ts';
+import { buildDashboard, flagHistory, type DashboardPayment, type DashboardRun } from '../src/dashboard.ts';
+import { vendorRisk } from '../src/risk.ts';
 import { readCaseDir } from '../../../scripts/caseio.ts';
 
 const files = (name: string): Record<string, string> => readCaseDir(join(ROOT, 'samples', name));
@@ -26,6 +27,16 @@ describe('dashboard totals', () => {
     expect(d.rules.map((x) => [x.code, x.count])).toEqual([['R1', 1], ['R3', 1], ['R5', 1], ['R6', 1], ['R9', 1]]);
   });
 
+  it('counts an overridden REVIEW line that was paid as released, not as review', () => {
+    const r = check('hard-1');
+    const l8 = r.lines.find((l) => l.line_no === 8)!;
+    expect(l8.outcome).toBe('REVIEW');
+    const d = buildDashboard([run('a', r)], [...pay('a', r), { run_id: 'a', batch_id: r.batch_id, line_no: 8, vendor_id: l8.vendor_id, invoice_no: l8.invoice_no, amount_paise: l8.amount }]);
+    expect(d.totals.released).toEqual({ count: 9, amount: 148_663_709 + 4_151_149 });
+    expect(d.totals.review).toEqual({ count: 0, amount: 0 });
+    expect(d.rules.find((x) => x.code === 'R3')?.count).toBe(1); // the catch still counts
+  });
+
   it('does not change when the same batch is run again', () => {
     const first = check('hard-1');
     const paid = pay('a', first);
@@ -34,7 +45,10 @@ describe('dashboard totals', () => {
     expect(again.headline.release.count).toBe(0); // everything already released is now held as R10
     const twice = buildDashboard([run('b', again), run('a', first)], paid);
     expect(twice.totals).toEqual(once.totals);
-    expect(twice.vendors).toEqual(once.vendors);
+    // Same vendors, scores and reasons; only the run link moves to the latest run of the batch.
+    const relink = (v: typeof once.vendors): typeof once.vendors => v.map((x) => ({ ...x, risk: x.risk && { ...x.risk, history: x.risk.history.map((e) => ({ ...e, run_id: 'latest' })) } }));
+    expect(relink(twice.vendors)).toEqual(relink(once.vendors));
+    expect(twice.vendors[0]!.risk!.history[0]!.run_id).toBe('b');
     expect(twice.rules).toEqual(once.rules);
     expect(twice.runs).toBe(2);
     expect(twice.batches).toMatchObject([{ runs: 2, latest_run_id: 'b' }]);
@@ -77,6 +91,20 @@ describe('dashboard totals', () => {
     expect(d.stopped).toBe(1);
     expect(d.totals).toEqual({ released: { count: 0, amount: 0 }, held: { count: 0, amount: 0 }, review: { count: 0, amount: 0 }, awaiting: { count: 0, amount: 0 } });
     expect(d.rules.map((x) => [x.code, x.count])).toEqual([['C1', 1], ['R9', 1]]);
+  });
+
+  it('ranks flagged vendors by risk across batches, then by amount', () => {
+    const a = check('hard-1');
+    const stopped = check('hard-2');
+    const d = buildDashboard([run('b', stopped), run('a', a)], []);
+    expect(d.vendors.map((v) => [v.vendor_id, v.risk?.score, v.risk?.level])).toEqual([['V101', 25, 'medium'], ['V102', 25, 'medium'], ['V109', 10, 'low'], ['V105', 10, 'low'], ['V107', 5, 'low']]);
+    // The reason links to the run that flagged it: hard-1 (run a), not the stopped hard-2 batch.
+    expect(d.vendors[0]!.risk!.history).toEqual([{ batch_id: 'PRB-2026-W51-83', run_id: 'a', payment_date: '2026-12-16', lines: 1, codes: ['R5', 'R9'], points: 25 }]);
+  });
+  it('excludes the batch being viewed from the flag history', () => {
+    const flags = flagHistory([run('a', check('hard-1'))], []);
+    expect(flags.map((f) => f.vendor_id).sort()).toEqual(['V101', 'V105', 'V107', 'V109']);
+    expect(vendorRisk(flags, '2026-12-16', 'PRB-2026-W51-83').size).toBe(0);
   });
 
   it('adds up separate batches and counts unusual lines', () => {

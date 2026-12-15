@@ -24,6 +24,18 @@ export interface RunRow {
   error: string | null;
 }
 
+/** A person's decision to let a REVIEW line be paid. The rule outcome stays REVIEW; this sits beside it. */
+export interface OverrideRow {
+  id: string;
+  run_id: string;
+  line_no: number;
+  reason: string;
+  /** Typed by the person; recorded, not verified (the app has no sign-in). */
+  by_name: string;
+  created_at: string;
+  revoked_at: string | null;
+}
+
 export interface ApprovalRow {
   id: string;
   run_id: string;
@@ -71,6 +83,10 @@ CREATE TABLE IF NOT EXISTS mock_payments (
 );
 CREATE TABLE IF NOT EXISTS payout_rail_records (
   receipt_id TEXT PRIMARY KEY, rail TEXT NOT NULL, status TEXT NOT NULL, rail_ref TEXT, utr TEXT, detail TEXT
+);
+CREATE TABLE IF NOT EXISTS review_overrides (
+  id TEXT PRIMARY KEY, run_id TEXT NOT NULL, line_no INTEGER NOT NULL, reason TEXT NOT NULL, by_name TEXT NOT NULL,
+  created_at TEXT NOT NULL, revoked_at TEXT
 );
 CREATE TABLE IF NOT EXISTS mock_verification_requests (
   id TEXT PRIMARY KEY, run_id TEXT NOT NULL, vendor_id TEXT NOT NULL, to_domain TEXT NOT NULL, message TEXT NOT NULL,
@@ -211,11 +227,30 @@ export class Store {
     return row ? (JSON.parse(row.results_json) as T) : undefined;
   }
   saveNote(runId: string, vendorId: string, note: string): void {
-    this.db.prepare('INSERT OR REPLACE INTO investigator_notes VALUES (?, ?, ?, ?)').run(runId, vendorId, note, now());
+    // Named columns: databases from a short-lived build also have a signals_json column.
+    this.db.prepare('INSERT OR REPLACE INTO investigator_notes (run_id, vendor_id, note, created_at) VALUES (?, ?, ?, ?)').run(runId, vendorId, note, now());
   }
   notes(runId: string): Record<string, string> {
     const rows = this.db.prepare('SELECT vendor_id, note FROM investigator_notes WHERE run_id = ?').all(runId) as Array<{ vendor_id: string; note: string }>;
     return Object.fromEntries(rows.map((r) => [r.vendor_id, r.note]));
+  }
+
+  // ---- review overrides ----
+  addOverride(o: Pick<OverrideRow, 'id' | 'run_id' | 'line_no' | 'reason' | 'by_name'>): OverrideRow {
+    const row: OverrideRow = { ...o, created_at: now(), revoked_at: null };
+    this.db.prepare('INSERT INTO review_overrides VALUES (?, ?, ?, ?, ?, ?, ?)').run(row.id, row.run_id, row.line_no, row.reason, row.by_name, row.created_at, null);
+    return row;
+  }
+  /** Every override of a run, oldest first, including undone ones (audit trail). */
+  overrides(runId: string): OverrideRow[] {
+    return this.db.prepare('SELECT * FROM review_overrides WHERE run_id = ? ORDER BY created_at, rowid').all(runId) as OverrideRow[];
+  }
+  /** The override in force for each line (not undone). */
+  activeOverrides(runId: string): Map<number, OverrideRow> {
+    return new Map(this.overrides(runId).filter((o) => !o.revoked_at).map((o) => [o.line_no, o]));
+  }
+  revokeOverride(runId: string, lineNo: number): boolean {
+    return this.db.prepare('UPDATE review_overrides SET revoked_at = ? WHERE run_id = ? AND line_no = ? AND revoked_at IS NULL').run(now(), runId, lineNo).changes > 0;
   }
 
   // ---- mock bank ----

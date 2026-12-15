@@ -37,6 +37,12 @@ export const config = {
     /** Optional: PEM public key file from the Cashfree test dashboard, for 2FA by signature. */
     publicKeyPath: process.env.CASHFREE_PUBLIC_KEY_PATH ?? '',
   },
+  /** Slack / Teams alerts: incoming webhook URL (keep it in .env), optional format override, and the app URL used in links. */
+  alerts: {
+    webhookUrl: process.env.PRG_ALERT_WEBHOOK_URL ?? '',
+    format: (['slack', 'teams', 'json'].includes(process.env.PRG_ALERT_FORMAT ?? '') ? process.env.PRG_ALERT_FORMAT : '') as 'slack' | 'teams' | 'json' | '',
+    publicUrl: (process.env.PRG_PUBLIC_URL ?? `http://localhost:${num(process.env.PRG_API_PORT, 8795)}`).replace(/\/$/, ''),
+  },
   apiPort: num(process.env.PRG_API_PORT, 8795),
   mcpPort: num(process.env.PRG_MCP_PORT, 8788),
   dataDir: resolve(ROOT, process.env.PRG_DATA_DIR ?? 'data'),

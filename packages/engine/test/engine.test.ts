@@ -1,8 +1,13 @@
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { readCaseDir } from '../../../scripts/caseio.ts';
 import {
-  checkGstin, formatInr, gstinCheckChar, levenshtein, loadInputs, normInvoice, parseAmount, parseCsv,
+  checkGstin, diffChars, formatInr, gstinCheckChar, levenshtein, loadInputs, normInvoice, parseAmount, parseCsv,
   NO_EMAILS_NOTE, runChecks, validateDraft, ValidationError, type PriorPayment, type Results,
 } from '../src/index.ts';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
 // ---------- fixture builder ----------
 type Rec = Record<string, string>;
@@ -401,3 +406,41 @@ describe('advisory pattern score', () => {
     expect(validateDraft('Line 1 is unusual, score 87 of a possible 4321.', r).ok).toBe(false);
   });
 });
+
+// ---------- chart data ----------
+describe('chart data', () => {
+  const cases = (name: string) => runChecks(loadInputs(readCaseDir(join(ROOT, 'tests', 'cases', name))));
+  it('marks what differs between two domains', () => {
+    const changed = (a: string, b: string) => diffChars(a, b).filter((p) => p.kind !== 'same');
+    expect(changed('acmetraders.co', 'acme-traders.co')).toEqual([{ a: '', b: '-', kind: 'added' }]);
+    expect(changed('kestrelpack.in', 'kestrelpak.in')).toEqual([{ a: 'c', b: '', kind: 'removed' }]);
+    expect(changed('orchid.in', 'orchld.in')).toEqual([{ a: 'i', b: 'l', kind: 'changed' }]);
+    expect(diffChars('same.in', 'same.in').every((p) => p.kind === 'same')).toBe(true);
+    // Both rows of the side-by-side view rebuild the original strings.
+    const parts = diffChars('acmetraders.co', 'acme-traders.co');
+    expect([parts.map((p) => p.a).join(''), parts.map((p) => p.b).join('')]).toEqual(['acmetraders.co', 'acme-traders.co']);
+  });
+  it('gives R9 hits both domains', () => {
+    const hit = cases('r9-lookalike-email').lines.flatMap((l) => l.hits).find((h) => h.code === 'R9')!;
+    expect(hit.domains).toEqual({ master: 'orchidfacility.in', sender: 'orchid-facility.in', distance: 1 });
+  });
+  it('builds an amount profile only for R8, skipped R8 and unusual amounts', () => {
+    const r = cases('r8-amount-spike');
+    const p = r.lines.find((l) => l.line_no === 3)!.amount_profile!;
+    expect(r.lines.find((l) => l.line_no === 3)!.codes).toEqual(['R8']);
+    expect(p.r8_limit).toBeLessThan(p.amount);
+    expect(p.history).toHaveLength(5);
+    expect(p.history.map((h) => h.paid_on)).toEqual([...p.history.map((h) => h.paid_on)].sort());
+    const thin = r.lines.find((l) => l.line_no === 11)!.amount_profile!;
+    expect(thin.r8_limit).toBeUndefined();
+    expect(thin.usual).toBeUndefined();
+    expect(r.lines.find((l) => l.line_no === 1)!.amount_profile).toBeUndefined();
+    const unusual = cases('unusual-patterns').lines.filter((l) => l.amount_profile).map((l) => l.line_no);
+    expect(unusual).toEqual([2, 7]);
+  });
+  it('leaves outcomes exactly as before', () => {
+    const r = cases('hard-combo');
+    expect(r.lines.map((l) => `${l.line_no}:${l.outcome}:${l.codes.join('+')}`).join(' ')).toBe('1:HOLD:R5+R9 2:RELEASE: 3:RELEASE: 4:RELEASE: 5:RELEASE: 6:HOLD:R1 7:RELEASE: 8:REVIEW:R3 9:RELEASE: 10:RELEASE: 11:HOLD:R6 12:RELEASE:');
+  });
+});
+

@@ -11,7 +11,7 @@ for (const r of store.listRuns().filter((x) => ['running', 'waiting_approval', '
   store.updateRun(r.id, { status: 'failed', error: 'The server restarted while this run was in progress.', finished_at: new Date().toISOString() });
 }
 
-const app = createApp({ store, runner, tf, cfg: config, mcpUrl: wiring.mcp.urlFor('ap-mcp') });
+const app = createApp({ store, runner, tf, cfg: config, mcpUrl: wiring.mcp.urlFor('ap-mcp'), release: wiring.release });
 app.listen(config.apiPort, '127.0.0.1', (err?: Error) => {
   if (err) {
     console.error(`Cannot listen on 127.0.0.1:${config.apiPort}: ${err.message}. Set PRG_API_PORT in .env to a free port.`);

@@ -1,9 +1,10 @@
-import { scoreLine } from './anomaly.ts';
+import { ANOMALY, fit, scoreLine } from './anomaly.ts';
 import { checkGstin } from './gstin.ts';
 import { FILES } from './load.ts';
+import { maskAccount } from './mask.ts';
 import { formatInr } from './money.ts';
 import { daysBetween, levenshtein, normAccount, normIfsc, normInvoice } from './normalize.ts';
-import type { Bucket, Dataset, Email, Hit, HistoryRow, LineResult, Outcome, PaymentLine, PriorPayment, Results, RuleCode, SourceRef, Vendor } from './types.ts';
+import type { Bucket, Dataset, Email, AmountProfile, Hit, HistoryRow, LineResult, Outcome, PaymentLine, PriorPayment, Results, RuleCode, SourceRef, Vendor } from './types.ts';
 
 export const THRESHOLDS = { r3Days: 7, r5Days: 30, r8Multiple: 3, r8MinHistory: 3, r9MaxDistance: 2 };
 
@@ -51,6 +52,12 @@ export function mentions(email: Email, vendorId: string, names: string[], invoic
   const grams = new Set(tokens);
   tokens.forEach((t, i) => { if (tokens[i + 1]) grams.add(t + tokens[i + 1]); });
   return invoices.some((inv) => inv && grams.has(inv));
+}
+
+/** Two different accounts can share their last four digits: then show six. */
+function maskPair(a: string, b: string): [string, string] {
+  const keep = normAccount(a).slice(-4) === normAccount(b).slice(-4) ? 6 : 4;
+  return [maskAccount(a, keep), maskAccount(b, keep)];
 }
 
 function lineHits(l: PaymentLine, ds: Dataset, firstSeen: Map<string, PaymentLine>, paid: PriorPayment[]): { hits: Hit[]; notes: string[] } {
@@ -101,7 +108,8 @@ function lineHits(l: PaymentLine, ds: Dataset, firstSeen: Map<string, PaymentLin
     const acctDiff = normAccount(l.bank_account) !== normAccount(v.bank_account);
     const ifscDiff = normIfsc(l.ifsc) !== normIfsc(v.ifsc);
     if (acctDiff || ifscDiff) {
-      const what = [acctDiff && `account ${l.bank_account} vs master ${v.bank_account}`, ifscDiff && `IFSC ${l.ifsc} vs master ${v.ifsc}`].filter(Boolean).join(' and ');
+      const [lineAcct, masterAcct] = maskPair(l.bank_account, v.bank_account);
+      const what = [acctDiff && `account ${lineAcct} vs master ${masterAcct}`, ifscDiff && `IFSC ${l.ifsc} vs master ${v.ifsc}`].filter(Boolean).join(' and ');
       hits.push(hold('R4', `Bank details differ from the vendor master (${V} row ${v.row}): ${what}.`, [
         ...(acctDiff ? [bref(l, 'bank_account'), vref(v, 'bank_account')] : []),
         ...(ifscDiff ? [bref(l, 'ifsc'), vref(v, 'ifsc')] : []),
@@ -131,8 +139,11 @@ function lineHits(l: PaymentLine, ds: Dataset, firstSeen: Map<string, PaymentLin
     for (const e of ds.emails) {
       const dist = levenshtein(e.from_domain, v.email_domain);
       if (dist >= 1 && dist <= THRESHOLDS.r9MaxDistance && mentions(e, v.vendor_id, [v.name, l.vendor_name], invoices)) {
-        hits.push(hold('R9', `Email ${e.file} about this vendor came from ${e.from_domain}, a lookalike of the vendor's domain ${v.email_domain}.`,
-          [{ file: e.file, row: e.from_row, column: 'From' }, vref(v, 'email_domain')]));
+        hits.push({
+          ...hold('R9', `Email ${e.file} about this vendor came from ${e.from_domain}, a lookalike of the vendor's domain ${v.email_domain}.`,
+            [{ file: e.file, row: e.from_row, column: 'From' }, vref(v, 'email_domain')]),
+          domains: { master: v.email_domain, sender: e.from_domain, distance: dist },
+        });
       }
     }
   }
@@ -154,6 +165,24 @@ function lineHits(l: PaymentLine, ds: Dataset, firstSeen: Map<string, PaymentLin
 
 /** Shown when no vendor emails were uploaded, so the reviewer knows R9 did not run. */
 export const NO_EMAILS_NOTE = 'No vendor emails were provided, so R9 (lookalike-domain email) was not checked. All other checks ran as normal.';
+
+/** Past amounts for the chart beside R8 and the pattern score. Only built for lines that need it. */
+function amountProfile(l: PaymentLine, ds: Dataset, hits: Hit[], notes: string[], unusualAmount: boolean): AmountProfile | undefined {
+  if (!unusualAmount && !hits.some((h) => h.code === 'R8') && !notes.some((n) => n.startsWith('R8 not applied'))) return undefined;
+  const past = ds.history.filter((h) => h.vendor_id === l.vendor_id);
+  if (!past.length) return undefined;
+  const m2 = twiceMedian(past.map((h) => h.amount));
+  // The usual range uses the same history as the pattern score (payments on or before the payment date).
+  const scored = past.filter((h) => h.paid_on <= ds.control.payment_date).map((h) => h.amount);
+  const range = scored.length >= ANOMALY.minHistory ? fit(l.amount, scored, ANOMALY.minAmountSpread) : null;
+  return {
+    amount: l.amount,
+    history: past.map((h) => ({ row: h.row, amount: h.amount, paid_on: h.paid_on })).sort((a, b) => a.paid_on.localeCompare(b.paid_on)),
+    median: m2 / 2,
+    ...(past.length >= THRESHOLDS.r8MinHistory ? { r8_limit: (THRESHOLDS.r8Multiple * m2) / 2 } : {}),
+    ...(range ? { usual: { low: range.low, high: range.high } } : {}),
+  };
+}
 
 const ORDER: RuleCode[] = ['C1', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9', 'R10'];
 
@@ -190,6 +219,7 @@ export function runChecks(ds: Dataset, paid: PriorPayment[] = []): Results {
 
   const lines: LineResult[] = sorted.map((l) => {
     const { hits, notes } = lineHits(l, ds, firstSeen, paid);
+    const anomaly = scoreLine(l, ds);
     const lineOutcome = outcomeOf(hits);
     const outcome: Outcome = stop ? 'STOP' : lineOutcome;
     const codes = [...new Set(hits.map((h) => h.code))].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
@@ -198,7 +228,7 @@ export function runChecks(ds: Dataset, paid: PriorPayment[] = []): Results {
       line_no: l.line_no, row: l.row, vendor_id: l.vendor_id, vendor_name: l.vendor_name, invoice_no: l.invoice_no, amount: l.amount,
       outcome, codes: stop ? ['C1', ...codes] : codes,
       reason: stop ? 'Run stopped: the batch total does not match the control total.' : lead?.reason ?? 'No rule matched; safe to release.',
-      hits, notes, anomaly: scoreLine(l, ds), refs: [bref(l)],
+      hits, notes, anomaly, amount_profile: amountProfile(l, ds, hits, notes, anomaly.signals.some((s) => s.kind === 'amount')), refs: [bref(l)],
     };
   });
 

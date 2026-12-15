@@ -26,10 +26,10 @@ function median(values: number[]): number {
   return s.length % 2 ? (s[mid] ?? 0) : ((s[mid - 1] ?? 0) + (s[mid] ?? 0)) / 2;
 }
 
-interface Fit { score: number; median: number; low: number; high: number }
+export interface Fit { score: number; median: number; low: number; high: number }
 
 /** Score one value against past values. 1.4826 scales the MAD to a standard deviation. */
-function fit(value: number, past: number[], minSpreadShare: number): Fit | null {
+export function fit(value: number, past: number[], minSpreadShare: number): Fit | null {
   const m = median(past);
   const spread = Math.max(1.4826 * median(past.map((x) => Math.abs(x - m))), minSpreadShare * m);
   if (spread <= 0) return null;

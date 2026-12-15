@@ -33,6 +33,8 @@ interface Live {
 export interface RunnerOptions {
   /** Test-only (npm run eval:agent): approve every approval and answer questions with the first option. Never set by the HTTP server. */
   autoApprove?: boolean;
+  /** Called after every status change (alerts). Must not throw. */
+  onStatus?: (runId: string, status: RunStatus) => void;
 }
 
 export class RunManager {
@@ -57,6 +59,7 @@ export class RunManager {
     const done = status === 'completed' || status === 'failed' || status === 'cancelled';
     this.store.updateRun(runId, { status, ...(done ? { finished_at: new Date().toISOString() } : {}), ...extra });
     this.record(runId, 'prg.status', { status, ...extra });
+    try { this.opts.onStatus?.(runId, status); } catch { /* alerts never affect a run */ }
   }
 
   isLive(runId: string): boolean {

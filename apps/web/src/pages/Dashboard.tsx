@@ -5,6 +5,7 @@ import type { Bucket } from '@prg/engine';
 import { Figure } from '@/components/Figure';
 import { ResetBankButton, useMockBank } from '@/components/MockBank';
 import { CodeChip } from '@/components/Pills';
+import { RiskReason, RiskTag } from '@/components/RiskTag';
 import { api, type Dashboard } from '@/lib/api';
 import { formatInr } from '@/lib/format';
 
@@ -19,11 +20,12 @@ function Vendors({ rows }: { rows: Dashboard['vendors'] }) {
   return (
     <section aria-labelledby="vendors-title" className="min-w-0">
       <h2 id="vendors-title" className="font-semibold">Top flagged vendors</h2>
+      <p className="mt-0.5 text-xs text-muted-foreground">Sorted by risk: points per flagged line (25 for bank or email fraud signs and blocked vendors, 10 for duplicate invoices and bad GSTINs, 5 for reviews; running a batch again adds nothing), halved every 90 days. 25 or more is medium, 50 or more is high. Advisory only.</p>
       <div className="mt-2 overflow-x-auto rounded-xl border bg-card">
         {rows.length === 0 ? <p className="p-5 text-sm text-muted-foreground">No vendor has been flagged.</p> : (
           <table className="w-full text-sm">
             <thead className="border-b text-left text-muted-foreground">
-              <tr><th className="px-4 py-2.5 font-medium">Vendor</th><th className="px-4 py-2.5 text-right font-medium">Lines</th><th className="px-4 py-2.5 text-right font-medium">Amount</th></tr>
+              <tr><th className="px-4 py-2.5 font-medium">Vendor</th><th className="px-4 py-2.5 font-medium">Risk</th><th className="px-4 py-2.5 text-right font-medium">Lines</th><th className="px-4 py-2.5 text-right font-medium">Amount</th></tr>
             </thead>
             <tbody>
               {rows.map((v) => (
@@ -32,6 +34,7 @@ function Vendors({ rows }: { rows: Dashboard['vendors'] }) {
                     <span className="font-medium">{v.name}</span> <span className="num text-xs text-muted-foreground">{v.vendor_id}</span>
                     <span className="mt-1.5 flex flex-wrap gap-1">{v.codes.map((c) => <CodeChip key={c} code={c} />)}</span>
                   </td>
+                  <td className="px-4 py-3">{v.risk ? <><RiskTag r={v.risk} /><RiskReason r={v.risk} /></> : <span className="text-muted-foreground">—</span>}</td>
                   <td className="num px-4 py-3 text-right">{v.lines}</td>
                   <td className="num px-4 py-3 text-right font-medium whitespace-nowrap">{formatInr(v.amount)}</td>
                 </tr>

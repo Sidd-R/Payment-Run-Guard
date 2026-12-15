@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Store } from '@prg/mcp';
 import { ensureTrueForge, TrueForgeClient } from '@prg/trueforge';
+import { alerter } from './alerts.ts';
 import { config } from './config.ts';
 import { RunManager, type RunnerOptions } from './runner.ts';
 import { startMcp, syncTrueForge, type Wiring } from './setup.ts';
@@ -28,5 +29,8 @@ export async function boot(dbFile: string, opts: RunnerOptions = {}, log: (m: st
   }
   const agent = await syncTrueForge(tf, wiring, config);
   log(`MCP servers on 127.0.0.1:${wiring.mcp.port} registered; agent ${config.agentName} ${agent} (model ${config.model})`);
-  return { store, tf, wiring, runner: new RunManager(store, tf, config, opts) };
+  // Alerts are off in test mode (autoApprove), so evals never post to a real channel.
+  const onStatus = opts.autoApprove ? null : alerter(store, config.alerts, { log });
+  if (onStatus) log(`Alerts on (${config.alerts.format || 'auto-detected format'})`);
+  return { store, tf, wiring, runner: new RunManager(store, tf, config, { ...opts, ...(onStatus ? { onStatus } : {}) }) };
 }

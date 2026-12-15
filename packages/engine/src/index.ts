@@ -5,5 +5,7 @@ export * from './normalize.ts';
 export * from './csv.ts';
 export * from './load.ts';
 export * from './anomaly.ts';
+export * from './mask.ts';
+export * from './investigate.ts';
 export * from './rules.ts';
 export * from './draft.ts';

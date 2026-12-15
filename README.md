@@ -81,6 +81,8 @@ docs/             RUBRIC.md, INPUT_CARD.md, DECISIONS.md
 
 **Pattern score (advisory).** Each line gets a 0–100 score for how far its amount and payment timing sit from the vendor's own history (median and median absolute deviation; details in [`docs/RUBRIC.md`](docs/RUBRIC.md)). 50 or more is shown as unusual to the approver. It never changes an outcome.
 
+**Manual review override.** After a run has completed, a person can clear a REVIEW line (never HOLD or a C1 stop) with a written reason and their name (**Override review…** on the line). The check result stays REVIEW; the override is a separate record that can be undone until the line is paid. **Pay overridden lines** is a separate, confirmed step: the app records an approval for exactly those lines and pays through the same bank checks as the agent. The agent has no tool to override anything. Overrides appear in the audit report and in the CSV (`override_reason`, `override_by`, `override_at`). The app has no sign-in, so the name is typed in, not verified.
+
 **Dashboard** (`/dashboard`): totals released, held and in review, top flagged vendors and most common rules. Each batch id counts once, using its latest run.
 
 **TrueForge features used:**
@@ -94,11 +96,14 @@ docs/             RUBRIC.md, INPUT_CARD.md, DECISIONS.md
 
 **Trust and safety:**
 - Approval is enforced twice: TrueForge pauses the call, and the bank tool refuses to pay unless an approved, unused approval row for the same tool and the same arguments exists.
-- The bank refuses any line that is not RELEASE in the latest `run_checks` result, any repeat payment, and everything on a C1 stop.
+- The bank refuses any line that is not RELEASE in the latest `run_checks` result (or a REVIEW line a person overrode in the app), any repeat payment, and everything on a C1 stop.
 - Verification requests go to the vendor master's domain, never to the sender of a suspicious email.
 - Cancel rejects pending approvals and cancels the TrueForge session.
 - MCP servers bind to 127.0.0.1 and check a bearer token on every request; tools resolve the run from the per-run token, never from model-supplied ids.
 - Malformed inputs are rejected before any model call with row-specific messages.
+- Run tokens stop working when a run finishes, fails or is cancelled, so a leaked token cannot be used later.
+- Account numbers are masked to their last 4 digits in rule reasons, in emails sent to the model, and in the source viewer (with a "Show account numbers" button).
+- Optional Slack / Teams alerts (`PRG_ALERT_WEBHOOK_URL`) when a run needs approval, finishes or fails. They carry the batch, totals and a link, never bank details.
 
 ## Optional: pay through the Cashfree Payouts sandbox
 

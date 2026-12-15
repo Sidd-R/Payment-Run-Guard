@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ExternalLink, Loader2 } from 'lucide-react';
+import { ArrowLeft, Download, ExternalLink, FileText, Loader2 } from 'lucide-react';
 import type { SourceRef } from '@prg/engine';
 import { Button } from '@/components/ui/button';
 import { ApprovalCard } from '@/components/ApprovalCard';
-import { ResultPanel } from '@/components/ResultPanel';
+import { ResultPanel, type OverrideActions } from '@/components/ResultPanel';
 import { SourceSheet } from '@/components/SourceSheet';
 import { StatusPill } from '@/components/Pills';
 import { TimelineRow } from '@/components/Timeline';
@@ -40,6 +40,12 @@ export function RunPage() {
   const elapsed = (run.finished_at ? Date.parse(run.finished_at) : now) - Date.parse(run.created_at);
   const sessionUrl = run.trueforge_url ?? timeline.sessionUrl;
   const openQuestions = live ? timeline.rows.filter((r) => r.kind === 'question' && !r.answer) : [];
+  // Overrides only once the run has completed, never on a stopped (C1) batch.
+  const actions: OverrideActions | undefined = !live && run.status === 'completed' && results && !results.stop ? {
+    add: async (lineNo, reason, by) => { await api.override(id, lineNo, reason, by); refresh(); },
+    undo: async (lineNo) => { await api.undoOverride(id, lineNo); refresh(); },
+    pay: async () => { await api.payOverrides(id); refresh(); },
+  } : undefined;
   const answer = live ? async (callId: string, text: string, thread: string) => { await api.answer(id, callId, text, thread); refresh(); } : undefined;
 
   return (
@@ -56,7 +62,13 @@ export function RunPage() {
             {run.input_name} · {run.model ?? 'model pending'} · {formatDuration(elapsed)} · {formatTokens(run.input_tokens + run.output_tokens)} tokens · {formatCost(run.cost_usd)}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {results && (
+            <>
+              <Button asChild variant="outline"><a href={api.auditCsvUrl(id)} download><Download />Download CSV</a></Button>
+              <Button asChild variant="outline"><Link to={`/runs/${id}/report`}><FileText />Audit report</Link></Button>
+            </>
+          )}
           {sessionUrl && (
             <Button asChild variant="outline">
               <a href={sessionUrl} target="_blank" rel="noreferrer">Open in TrueForge <ExternalLink /></a>
@@ -95,7 +107,7 @@ export function RunPage() {
 
         <section aria-label="Result" className="min-w-0 xl:col-start-2 xl:row-span-2 xl:row-start-1">
           {results ? (
-            <ResultPanel results={results} summary={run.summary} notes={detail.notes} payments={detail.payments} verifications={detail.verification_requests} onOpen={setSource} />
+            <ResultPanel results={results} summary={run.summary} notes={detail.notes} risk={detail.vendor_risk} payments={detail.payments} verifications={detail.verification_requests} overrides={detail.overrides} actions={actions} onOpen={setSource} />
           ) : (
             <div className="rounded-xl border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">
               {live ? 'Results appear here once the payment controls have run.' : 'This run ended before the payment controls ran.'}

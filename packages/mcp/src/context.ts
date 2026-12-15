@@ -2,10 +2,13 @@
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { loadInputs, type Dataset, type Results } from '@prg/engine';
-import type { Store, RunRow } from './db.ts';
+import type { Store, RunRow, RunStatus } from './db.ts';
 import type { ToolContext } from './http.ts';
 
 export const RUN_HEADER = 'x-run-token';
+
+/** A run's token stops working once the run is over, so a leaked token cannot be used later. */
+export const FINISHED: ReadonlySet<RunStatus> = new Set(['completed', 'failed', 'cancelled']);
 
 export class RunContext {
   private datasets = new Map<string, { id: string; ds: Dataset }>();
@@ -16,6 +19,7 @@ export class RunContext {
     const token = ctx.headers[RUN_HEADER];
     const run = this.store.runByToken(typeof token === 'string' ? token : '');
     if (!run) throw new Error('This tool call is not linked to a Payment Run Guard run (missing or unknown run token).');
+    if (FINISHED.has(run.status)) throw new Error(`Refused: run ${run.id} has ${run.status === 'completed' ? 'finished' : run.status === 'failed' ? 'failed' : 'been cancelled'}, so its token no longer works. Nothing was done.`);
     return run;
   }
 

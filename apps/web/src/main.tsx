@@ -4,6 +4,7 @@ import { BrowserRouter, Link, NavLink, Route, Routes } from 'react-router-dom';
 import './index.css';
 import { Home } from './pages/Home';
 import { DashboardPage } from './pages/Dashboard';
+import { ReportPage } from './pages/Report';
 import { RunPage } from './pages/Run';
 import { HealthDot } from './components/HealthDot';
 import { cn } from './lib/utils';
@@ -14,7 +15,7 @@ const navClass = ({ isActive }: { isActive: boolean }): string =>
 function Shell() {
   return (
     <div className="min-h-screen">
-      <header className="border-b bg-card">
+      <header className="border-b bg-card print:hidden">
         <div className="mx-auto flex max-w-[1400px] items-center justify-between px-6 py-3">
           <div className="flex items-center gap-6">
             <Link to="/" className="flex items-center gap-2 rounded-md font-semibold tracking-tight focus-visible:ring-2 focus-visible:ring-ring">
@@ -33,6 +34,7 @@ function Shell() {
         <Route path="/" element={<Home />} />
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/runs/:id" element={<RunPage />} />
+        <Route path="/runs/:id/report" element={<ReportPage />} />
       </Routes>
     </div>
   );

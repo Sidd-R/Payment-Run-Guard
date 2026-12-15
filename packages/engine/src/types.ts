@@ -79,6 +79,19 @@ export interface Hit {
   refs: SourceRef[];
   /** R10 only: the earlier run that paid this invoice. */
   earlier_run_id?: string;
+  /** R9 only: the two domains, for a side-by-side view. */
+  domains?: { master: string; sender: string; distance: number };
+}
+
+/** The vendor's past amounts around a line, for a chart. Set when R8 matched, R8 was skipped, or the amount is unusual. */
+export interface AmountProfile {
+  amount: number;
+  history: Array<{ row: number; amount: number; paid_on: string }>;
+  median: number;
+  /** R8 limit (3 x median); present when the vendor has enough history for R8. */
+  r8_limit?: number;
+  /** Usual range from the pattern score; present when the vendor has enough history for a score. */
+  usual?: { low: number; high: number };
 }
 
 /** An invoice this app has already paid in another run. */
@@ -124,6 +137,7 @@ export interface LineResult {
   notes: string[];
   /** Missing on results saved before the score existed. */
   anomaly?: Anomaly;
+  amount_profile?: AmountProfile;
   refs: SourceRef[];
 }
 

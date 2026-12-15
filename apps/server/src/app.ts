@@ -1,14 +1,17 @@
 /** REST + SSE API. */
+import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
 import { ValidationError, type Results } from '@prg/engine';
-import type { Store, RunRow } from '@prg/mcp';
+import type { BankEndpoint, Store, RunRow } from '@prg/mcp';
 import type { TrueForgeClient } from '@prg/trueforge';
 import { ROOT, STANDARD_INSTRUCTION, type Config } from './config.ts';
 import type { BusEvent, RunManager } from './runner.ts';
-import { buildDashboard } from './dashboard.ts';
+import { auditFileName, buildAuditCsv } from './audit.ts';
+import { buildDashboard, flagHistory, type DashboardRun } from './dashboard.ts';
+import { vendorRisk, type VendorRisk } from './risk.ts';
 import { createRun, expandEmailsZip } from './runs.ts';
 import { readCaseDir } from '../../../scripts/caseio.ts';
 
@@ -26,7 +29,11 @@ export interface AppDeps {
   tf: TrueForgeClient;
   cfg: Config;
   mcpUrl: string;
+  /** The bank's release with every check; without it overridden lines cannot be paid from the app. */
+  release?: BankEndpoint['release'];
 }
+
+const MIN_REASON = 10;
 
 const publicRun = (r: RunRow, runner: RunManager) => {
   const { run_token: _token, summary_json, ...rest } = r;
@@ -68,7 +75,8 @@ export function createApp(d: AppDeps): express.Express {
     const trueforge = await d.tf.healthy();
     let mcp = false;
     try { mcp = (await fetch(d.mcpUrl, { method: 'POST' })).status === 401; } catch { mcp = false; }
-    res.json({ server: 'ok', trueforge: trueforge ? 'ok' : 'down', trueforge_url: d.cfg.trueforgeUiUrl, mcp: mcp ? 'ok' : 'down', model: d.cfg.model, fallback_models: d.cfg.fallbackModels, bank: d.cfg.bank === 'cashfree' ? 'cashfree-sandbox' : 'mock' });
+    res.json({ server: 'ok', trueforge: trueforge ? 'ok' : 'down', trueforge_url: d.cfg.trueforgeUiUrl, mcp: mcp ? 'ok' : 'down', model: d.cfg.model, fallback_models: d.cfg.fallbackModels, bank: d.cfg.bank === 'cashfree' ? 'cashfree-sandbox' : 'mock',
+      alerts: Boolean(d.cfg.alerts?.webhookUrl) });
   });
 
   app.get('/api/samples', (_req, res) => { res.json({ samples: listSamples() }); });
@@ -102,12 +110,19 @@ export function createApp(d: AppDeps): express.Express {
     res.json({ runs });
   });
 
+  const runsWithResults = (): DashboardRun[] => d.store.listRuns().flatMap((r) => {
+    const results = d.store.latestResults<Results>(r.id);
+    return results ? [{ id: r.id, created_at: r.created_at, results }] : [];
+  });
+
+  /** Risk for this run's vendors from other batches dated on or before it. */
+  const riskFor = (results: Results): Record<string, VendorRisk> => {
+    const risk = vendorRisk(flagHistory(runsWithResults(), d.store.allPayments()), results.payment_date, results.batch_id);
+    return Object.fromEntries(results.lines.flatMap((l) => { const v = risk.get(l.vendor_id); return v ? [[l.vendor_id, v]] : []; }));
+  };
+
   app.get('/api/dashboard', (_req, res) => {
-    const runs = d.store.listRuns().flatMap((r) => {
-      const results = d.store.latestResults<Results>(r.id);
-      return results ? [{ id: r.id, created_at: r.created_at, results }] : [];
-    });
-    res.json(buildDashboard(runs, d.store.allPayments()));
+    res.json(buildDashboard(runsWithResults(), d.store.allPayments()));
   });
 
   app.get('/api/bank', (_req, res) => { res.json({ live_payments: d.store.livePaymentCount() }); });
@@ -124,7 +139,9 @@ export function createApp(d: AppDeps): express.Express {
   app.get('/api/runs/:id', (req, res) => {
     const r = d.store.getRun(req.params.id);
     if (!r) { res.status(404).json({ error: 'run not found' }); return; }
+    const results = d.store.latestResults<Results>(r.id);
     res.json({
+      vendor_risk: results ? riskFor(results) : {},
       run: publicRun(r, d.runner),
       live: d.runner.isLive(r.id),
       files: d.store.files(r.id).map(({ kind, filename, sha256 }) => ({ kind, filename, sha256 })),
@@ -132,8 +149,20 @@ export function createApp(d: AppDeps): express.Express {
       notes: d.store.notes(r.id),
       approvals: d.store.approvals(r.id).map(({ id, tool, args_json, status, created_at, decided_at }) => ({ id, tool, args: JSON.parse(args_json) as unknown, status, created_at, decided_at })),
       payments: d.store.payments(r.id),
+      overrides: d.store.overrides(r.id),
       verification_requests: d.store.verificationRequests(r.id),
     });
+  });
+
+  app.get('/api/runs/:id/audit.csv', (req, res) => {
+    const r = d.store.getRun(req.params.id);
+    const results = r && d.store.latestResults<Results>(r.id);
+    if (!r || !results) { res.status(404).json({ error: r ? 'This run has no check results to export yet.' : 'run not found' }); return; }
+    const csv = buildAuditCsv({
+      run: r, results, notes: d.store.notes(r.id), payments: d.store.payments(r.id), risk: riskFor(results), overrides: [...d.store.activeOverrides(r.id).values()],
+      approvals: d.store.approvals(r.id).map((a) => ({ id: a.id, tool: a.tool, args: JSON.parse(a.args_json) as unknown, status: a.status, decided_at: a.decided_at })),
+    });
+    res.type('text/csv; charset=utf-8').attachment(auditFileName(results.batch_id, r.id)).send(csv);
   });
 
   app.get('/api/runs/:id/file', (req, res) => {
@@ -173,6 +202,72 @@ export function createApp(d: AppDeps): express.Express {
     if (!answer?.trim()) { res.status(400).json({ error: 'answer is required' }); return; }
     await d.runner.answer(req.params.id, req.params.callId, answer.trim(), thread_id ?? 'main');
     res.json({ ok: true });
+  });
+
+  /**
+   * Manual review override: a person clears a REVIEW line with a written reason. Only REVIEW lines (never HOLD or a
+   * C1 stop), only once the run has completed. The rule result stays REVIEW; paying is a separate, confirmed step that
+   * goes through every bank check. The agent has no tool for this.
+   */
+  const overridable = (req: Request, res: Response): { run: RunRow; results: Results } | null => {
+    const run = d.store.getRun(String(req.params.id));
+    if (!run) { res.status(404).json({ error: 'run not found' }); return null; }
+    const results = d.store.latestResults<Results>(run.id);
+    if (run.status !== 'completed' || d.runner.isLive(run.id) || !results) { res.status(409).json({ error: 'Overrides are only possible after the run has completed.' }); return null; }
+    if (results.stop) { res.status(409).json({ error: 'The batch is stopped (C1). Nothing in it can be overridden.' }); return null; }
+    return { run, results };
+  };
+
+  app.post('/api/runs/:id/overrides', (req, res) => {
+    const ok = overridable(req, res);
+    if (!ok) return;
+    const body = (req.body ?? {}) as { line_no?: unknown; reason?: unknown; by?: unknown };
+    const lineNo = Number(body.line_no);
+    const reason = String(body.reason ?? '').trim();
+    const by = String(body.by ?? '').trim();
+    const line = ok.results.lines.find((l) => l.line_no === lineNo);
+    if (!line) { res.status(400).json({ error: `Line ${String(body.line_no)} is not in this batch.` }); return; }
+    if (line.outcome !== 'REVIEW') { res.status(409).json({ error: `Only REVIEW lines can be overridden. Line ${lineNo} is ${line.outcome}.` }); return; }
+    if (reason.length < MIN_REASON) { res.status(400).json({ error: `Write a reason of at least ${MIN_REASON} characters (what you checked and why it is safe).` }); return; }
+    if (!by || by.length > 80) { res.status(400).json({ error: 'Your name is required (up to 80 characters).' }); return; }
+    if (reason.length > 1000) { res.status(400).json({ error: 'The reason is too long (1000 characters at most).' }); return; }
+    if (d.store.payments(ok.run.id).some((p) => p.line_no === lineNo)) { res.status(409).json({ error: `Line ${lineNo} is already paid.` }); return; }
+    if (d.store.activeOverrides(ok.run.id).has(lineNo)) { res.status(409).json({ error: `Line ${lineNo} is already overridden.` }); return; }
+    const row = d.store.addOverride({ id: `OVR-${randomBytes(4).toString('hex').toUpperCase()}`, run_id: ok.run.id, line_no: lineNo, reason, by_name: by });
+    res.status(201).json({ override: row });
+  });
+
+  app.delete('/api/runs/:id/overrides/:lineNo', (req, res) => {
+    const run = d.store.getRun(req.params.id);
+    if (!run) { res.status(404).json({ error: 'run not found' }); return; }
+    const lineNo = Number(req.params.lineNo);
+    if (d.store.payments(run.id).some((p) => p.line_no === lineNo)) { res.status(409).json({ error: `Line ${lineNo} is already paid, so its override cannot be undone.` }); return; }
+    if (!d.store.revokeOverride(run.id, lineNo)) { res.status(404).json({ error: `Line ${lineNo} has no active override.` }); return; }
+    res.json({ ok: true });
+  });
+
+  // JSON body with confirm: true, so another website cannot trigger a payment with a plain form post.
+  app.post('/api/runs/:id/overrides/release', async (req, res) => {
+    if ((req.body as { confirm?: unknown } | undefined)?.confirm !== true) { res.status(400).json({ error: 'confirm must be true' }); return; }
+    const ok = overridable(req, res);
+    if (!ok) return;
+    if (!d.release) { res.status(503).json({ error: 'The bank is not connected to this server.' }); return; }
+    const paid = new Set(d.store.payments(ok.run.id).map((p) => p.line_no));
+    const lineNos = [...d.store.activeOverrides(ok.run.id).keys()].filter((n) => !paid.has(n)).sort((a, b) => a - b);
+    if (!lineNos.length) { res.status(400).json({ error: 'There are no overridden lines waiting to be paid.' }); return; }
+    // The person's confirmation is the approval for exactly these lines; the bank checks and consumes it.
+    const approvalId = `manual-${randomBytes(6).toString('hex')}`;
+    d.store.addApproval({ id: approvalId, run_id: ok.run.id, turn_id: 'manual', thread_id: 'manual-override', tool_call_id: approvalId, tool: 'release_payment_batch', args_json: JSON.stringify({ line_nos: lineNos }) });
+    d.store.decideApproval(approvalId, 'approved');
+    const out = await d.release(ok.run, lineNos);
+    const message = out.content.map((c) => (c.type === 'text' ? c.text : '')).join('\n');
+    // If the bank did not use it (refused, or used an older identical approval), close it so it can never pay later.
+    d.store.db.prepare("UPDATE approvals SET status = 'rejected' WHERE id = ? AND status = 'approved'").run(approvalId);
+    if (out.isError) {
+      res.status(409).json({ error: message });
+      return;
+    }
+    res.json({ line_nos: lineNos, result: JSON.parse(message) as unknown });
   });
 
   app.post('/api/runs/:id/cancel', async (req, res) => {

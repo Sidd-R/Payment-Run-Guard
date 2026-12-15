@@ -1,8 +1,8 @@
 /** ap-mcp: load, check, read emails, check domains, validate drafts, record investigator notes. */
 import { z } from 'zod';
 import {
-  formatInr, formatIssue, levenshtein, mentions, normInvoice, runChecks, THRESHOLDS, validateDraft, ValidationError,
-  type Results, type SourceRef,
+  formatInr, formatIssue, levenshtein, maskAccountsInText, runChecks, THRESHOLDS, validateDraft, ValidationError,
+  vendorEmails, type Results, type SourceRef,
 } from '@prg/engine';
 import { fail, text, type McpEndpointDef, type McpToolDef } from './http.ts';
 import type { RunContext } from './context.ts';
@@ -78,7 +78,7 @@ export function apEndpoint(rc: RunContext): McpEndpointDef {
     },
     {
       name: 'read_vendor_emails',
-      description: 'Read the uploaded emails that concern one vendor: those that mention it (id, name or invoice number) or come from a domain at most 2 edits from its master email domain. Includes the code-computed domain distance.',
+      description: 'Read the uploaded emails that concern one vendor: those that mention it (id, name or invoice number) or come from a domain at most 2 edits from its master email domain. Includes the code-computed domain distance. Account numbers in email bodies are masked to their last 4 digits.',
       inputSchema: { vendor_id: z.string() },
       annotations: { readOnlyHint: true },
       handler: guard(async (a, ctx) => {
@@ -87,14 +87,10 @@ export function apEndpoint(rc: RunContext): McpEndpointDef {
         const vid = String(a.vendor_id);
         const v = ds.vendors.find((x) => x.vendor_id === vid);
         const lines = ds.batch.filter((l) => l.vendor_id === vid);
-        const names = [v?.name ?? '', ...lines.map((l) => l.vendor_name)];
-        const emails = ds.emails
-          .map((e) => ({ e, dist: v ? levenshtein(e.from_domain, v.email_domain) : null }))
-          .filter(({ e, dist }) => mentions(e, vid, names, lines.map((l) => normInvoice(l.invoice_no))) || (dist !== null && dist <= THRESHOLDS.r9MaxDistance))
-          .map(({ e, dist }) => ({
-            file: e.file, from: e.from, from_domain: e.from_domain, date: e.date, subject: e.subject, body: e.body.slice(0, 4000),
-            master_email_domain: v?.email_domain ?? null, domain_edit_distance: dist,
-          }));
+        const emails = vendorEmails(ds, vid).map(({ email: e, distance }) => ({
+          file: e.file, from: e.from, from_domain: e.from_domain, date: e.date, subject: e.subject, body: maskAccountsInText(e.body.slice(0, 4000)),
+          master_email_domain: v?.email_domain ?? null, domain_edit_distance: distance,
+        }));
         return text({ vendor_id: vid, vendor_name: v?.name ?? lines[0]?.vendor_name ?? null, emails, count: emails.length });
       }),
     },

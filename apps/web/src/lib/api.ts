@@ -36,7 +36,16 @@ export interface Approval {
 export interface Payment { receipt_id: string; line_no: number; vendor_id: string; amount_paise: number; created_at: string; rail: string; status: string; rail_ref: string | null; utr: string | null; detail: string | null }
 export interface VerificationRequest { id: string; vendor_id: string; to_domain: string; message: string; created_at: string }
 
+/** One earlier batch behind a vendor's risk score. */
+export interface RiskEvent { batch_id: string; run_id: string; payment_date: string; lines: number; codes: RuleCode[]; points: number }
+export interface VendorRisk { vendor_id: string; name: string; score: number; level: 'low' | 'medium' | 'high'; batches: number; lines: number; codes: RuleCode[]; last_flagged: string; history: RiskEvent[] }
+
+/** A person cleared a REVIEW line with a reason. revoked_at is set once undone. */
+export interface OverrideRow { id: string; run_id: string; line_no: number; reason: string; by_name: string; created_at: string; revoked_at: string | null }
+
 export interface RunDetail {
+  /** Risk per vendor in this run, from other batches. */
+  vendor_risk: Record<string, VendorRisk>;
   run: Run;
   live: boolean;
   files: Array<{ kind: string; filename: string; sha256: string }>;
@@ -44,6 +53,8 @@ export interface RunDetail {
   notes: Record<string, string>;
   approvals: Approval[];
   payments: Payment[];
+  /** Every override, including undone ones. */
+  overrides: OverrideRow[];
   verification_requests: VerificationRequest[];
 }
 
@@ -52,7 +63,7 @@ export interface Dashboard {
   runs: number;
   stopped: number;
   totals: { released: Bucket; held: Bucket; review: Bucket; awaiting: Bucket };
-  vendors: Array<{ vendor_id: string; name: string; lines: number; amount: number; codes: RuleCode[] }>;
+  vendors: Array<{ vendor_id: string; name: string; lines: number; amount: number; codes: RuleCode[]; risk: VendorRisk | null }>;
   rules: Array<{ code: RuleCode; label: string; count: number }>;
 }
 
@@ -89,6 +100,7 @@ export const api = {
   dashboard: () => call<Dashboard>('/api/dashboard'),
   bank: () => call<{ live_payments: number }>('/api/bank'),
   resetBank: () => call<{ cleared: number }>('/api/bank/reset', json({ confirm: true })),
+  auditCsvUrl: (id: string): string => `/api/runs/${id}/audit.csv`,
   run: (id: string) => call<RunDetail>(`/api/runs/${id}`),
   file: async (id: string, name: string): Promise<string> => {
     const res = await fetch(`/api/runs/${id}/file?name=${encodeURIComponent(name)}`);
@@ -99,4 +111,7 @@ export const api = {
   decide: (id: string, approvalId: string, decision: 'approve' | 'reject', reason?: string) => call(`/api/runs/${id}/approvals/${approvalId}`, json({ decision, reason })),
   answer: (id: string, callId: string, answer: string, threadId: string) => call(`/api/runs/${id}/questions/${callId}`, json({ answer, thread_id: threadId })),
   cancel: (id: string) => call(`/api/runs/${id}/cancel`, { method: 'POST' }),
+  override: (id: string, lineNo: number, reason: string, by: string) => call<{ override: OverrideRow }>(`/api/runs/${id}/overrides`, json({ line_no: lineNo, reason, by })),
+  undoOverride: (id: string, lineNo: number) => call(`/api/runs/${id}/overrides/${lineNo}`, { method: 'DELETE' }),
+  payOverrides: (id: string) => call<{ line_nos: number[] }>(`/api/runs/${id}/overrides/release`, json({ confirm: true })),
 };

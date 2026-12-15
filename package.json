@@ -12,7 +12,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test:unit": "vitest run packages/engine packages/trueforge",
+    "test:unit": "vitest run packages/engine packages/trueforge apps/web",
     "test:integration": "vitest run packages/mcp apps/server",
     "gen": "tsx scripts/gen.ts",
     "eval": "tsx scripts/eval.ts",

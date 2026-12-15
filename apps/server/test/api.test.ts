@@ -124,9 +124,20 @@ describe('API', () => {
     store.addPayment({ receipt_id: 'PAY-T', run_id: id, batch_id: 'PRB-2026-W51-83', line_no: 2, vendor_id: 'V102', invoice_no: 'KP/25-26/0201', amount_paise: 11_336_286, bank_account: '1', ifsc: 'I', approval_id: 'a' });
     const dash = await (await fetch(`${base}/api/dashboard`)).json();
     expect(dash.batches).toHaveLength(1);
+    expect(dash.vendors[0]).toMatchObject({ name: 'Acme Traders', risk: { score: 25, level: 'medium', history: [{ batch_id: 'PRB-2026-W51-83', run_id: id, codes: ['R5', 'R9'], points: 25 }] } });
     expect(dash.totals.released).toEqual({ count: 1, amount: 11_336_286 });
     expect(dash.totals.held).toEqual({ count: 3, amount: 64_011_666 });
     expect(await (await fetch(`${base}/api/bank`)).json()).toEqual({ live_payments: 1 });
+
+    const csv = await fetch(`${base}/api/runs/${id}/audit.csv`);
+    expect(csv.headers.get('content-type')).toMatch(/^text\/csv/);
+    expect(csv.headers.get('content-disposition')).toMatch(/attachment; filename="?PRB-2026-W51-83-.{8}-audit\.csv"?/);
+    const text = await csv.text();
+    expect(text.split('\r\n')).toHaveLength(14); // header + 12 lines + final newline
+    expect(text).toContain('PAY-T');
+    expect((await fetch(`${base}/api/runs/nope/audit.csv`)).status).toBe(404);
+    const detail = await (await fetch(`${base}/api/runs/${id}`)).json();
+    expect(detail.vendor_risk).toEqual({}); // this batch's own flags are not history
 
     expect((await post()).status).toBe(400);
     expect((await post('{"confirm":true}')).status).toBe(409);
