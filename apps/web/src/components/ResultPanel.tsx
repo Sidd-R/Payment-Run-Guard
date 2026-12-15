@@ -1,19 +1,26 @@
 import { ShieldAlert, ShieldCheck } from 'lucide-react';
-import type { Results, SourceRef } from '@prg/engine';
+import { Link } from 'react-router-dom';
+import type { Anomaly, Results, SourceRef } from '@prg/engine';
 import type { Override, Payment } from '@/lib/api';
 import { formatInr } from '@/lib/format';
+import { Figure } from './Figure';
 import { CodeChip, OutcomePill } from './Pills';
 import { RefLink } from './SourceSheet';
 import { ReviewQueue, type ReleaseAnywayState } from './ReviewQueue';
 
 const ORDER = { STOP: 0, HOLD: 1, REVIEW: 2, RELEASE: 3 } as const;
 
-function Figure({ value, label, tone }: { value: string; label: string; tone: 'release' | 'hold' | 'review' }) {
-  const color = { release: 'text-release', hold: 'text-hold', review: 'text-review' }[tone];
+/** Advisory pattern score: the reasons when unusual. Never part of the outcome. */
+function PatternNote({ a, onOpen }: { a: Anomaly; onOpen: (r: SourceRef) => void }) {
   return (
-    <div className="min-w-0">
-      <p className={`num text-2xl font-semibold tracking-tight lg:text-3xl ${color}`}>{value}</p>
-      <p className="mt-1 text-sm text-muted-foreground">{label}</p>
+    <div className="mt-2 space-y-1 rounded-md bg-review-bg px-2.5 py-1.5 text-xs">
+      <p><span className="font-medium">Unusual pattern, score {a.score} of 100.</span> Advisory only; the outcome is unchanged.</p>
+      {a.signals.map((s) => (
+        <div key={s.kind}>
+          <p>{s.reason}</p>
+          <p className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">{s.refs.map((r, i) => <RefLink key={i} r={r} onOpen={onOpen} />)}</p>
+        </div>
+      ))}
     </div>
   );
 }
@@ -101,6 +108,7 @@ export function ResultPanel({ runId, results, summary, notes, payments, override
                     <td className="px-3 py-3">
                       <OutcomePill outcome={l.outcome} />
                       {l.codes.length > 0 && <span className="mt-1.5 flex flex-wrap gap-1">{l.codes.map((c) => <CodeChip key={c} code={c} />)}</span>}
+                      {l.anomaly && <span className="num mt-1.5 block text-xs whitespace-nowrap text-muted-foreground" title={l.anomaly.score === null ? `No pattern score: ${l.anomaly.history_count} past payments, and it needs at least 4.` : 'Advisory pattern score, 0 to 100. 50 or more is unusual for this vendor.'}>Pattern {l.anomaly.score ?? 'n/a'}</span>}
                     </td>
                     <td className="min-w-[28ch] px-3 py-3">
                       {flagged ? (
@@ -108,7 +116,9 @@ export function ResultPanel({ runId, results, summary, notes, payments, override
                           {l.hits.map((hit, i) => (
                             <li key={i}>
                               <p><span className="font-medium">{hit.code}</span> {hit.reason}</p>
-                              <p className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">{hit.refs.map((r, j) => <RefLink key={j} r={r} onOpen={onOpen} />)}</p>
+                              <p className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">{hit.refs.map((r, j) => <RefLink key={j} r={r} onOpen={onOpen} />)}
+                                {hit.earlier_run_id && <Link to={`/runs/${hit.earlier_run_id}`} className="rounded text-xs text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">Open the earlier run</Link>}
+                              </p>
                             </li>
                           ))}
                         </ul>
@@ -116,6 +126,7 @@ export function ResultPanel({ runId, results, summary, notes, payments, override
                         <p className="text-muted-foreground">{l.reason}</p>
                       )}
                       {l.notes.map((n, i) => <p key={i} className="mt-2 text-xs text-muted-foreground">{n}</p>)}
+                      {l.anomaly?.unusual && <PatternNote a={l.anomaly} onOpen={onOpen} />}
                       {note && flagged && <p className="mt-2 rounded-md bg-muted px-2.5 py-1.5 text-xs"><span className="font-medium">Investigator:</span> {note}</p>}
                       {override && <p className="mt-2 text-xs text-review"><span className="font-medium">Released anyway by the reviewer:</span> “{override.reason}”</p>}
                       {receipt && (

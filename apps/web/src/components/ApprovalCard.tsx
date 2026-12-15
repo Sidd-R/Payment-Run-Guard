@@ -21,6 +21,7 @@ export function ApprovalCard({ approval, results, overrides = [], approvals = []
   const emailRows = plan.filter((r) => r.status !== 'none');
   const position = emailRows.findIndex((r) => r.vendor_id === String(approval.args.vendor_id ?? '')) + 1;
   const vendorName = plan.find((r) => r.vendor_id === String(approval.args.vendor_id ?? ''))?.name;
+  const unusual = lines.filter((l) => l?.anomaly?.unusual);
   const blocked = lines.filter((l) => !l || (l.outcome !== 'RELEASE' && !anyway.includes(l)));
 
   return (
@@ -47,7 +48,7 @@ export function ApprovalCard({ approval, results, overrides = [], approvals = []
                 return (
                   <tr key={n} className="border-t">
                     <td className="px-3 py-1.5">{n}{l && anyway.includes(l) && <span className="ml-1.5 text-xs text-review">review, released anyway</span>}</td>
-                    <td className="px-3 py-1.5">{l?.vendor_name ?? '?'}</td>
+                    <td className="px-3 py-1.5">{l?.vendor_name ?? '?'}{l?.anomaly?.unusual && <span className="mt-0.5 block w-fit rounded bg-review-bg px-1.5 py-px text-xs font-medium whitespace-nowrap text-review">Unusual</span>}</td>
                     <td className="px-3 py-1.5 whitespace-nowrap">{l?.invoice_no ?? '?'}</td>
                     <td className="px-3 py-1.5 text-right">{l ? formatInr(l.amount) : '?'}</td>
                   </tr>
@@ -69,6 +70,7 @@ export function ApprovalCard({ approval, results, overrides = [], approvals = []
         </div>
       )}
       {anyway.length > 0 && <p className="mt-3 text-sm text-review">{anyway.length === 1 ? 'This line was' : `${anyway.length} of these lines were`} flagged for review; you chose to release {anyway.length === 1 ? 'it' : 'them'} anyway: “{overrides.find((o) => o.line_no === anyway[0]!.line_no)?.reason}”</p>}
+      {unusual.length > 0 && <p className="mt-3 text-sm text-review">{unusual.length} line{unusual.length === 1 ? ' has' : 's have'} an unusual amount or timing for the vendor. No rule was broken; check the reason in the results before approving.</p>}
       {blocked.length > 0 && <p className="mt-3 text-sm font-medium text-hold">{blocked.length} of these lines are not cleared for release; the bank will refuse them.</p>}
 
       <div className="mt-4 flex gap-2">

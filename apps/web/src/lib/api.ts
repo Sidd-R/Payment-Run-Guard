@@ -1,4 +1,4 @@
-import type { Results } from '@prg/engine';
+import type { Bucket, Results, RuleCode } from '@prg/engine';
 
 export type RunStatus = 'running' | 'waiting_approval' | 'waiting_input' | 'completed' | 'failed' | 'cancelled';
 
@@ -49,6 +49,15 @@ export interface RunDetail {
   verification_requests: VerificationRequest[];
 }
 
+export interface Dashboard {
+  batches: Array<{ batch_id: string; payment_date: string; runs: number; latest_run_id: string; stopped: boolean; released: Bucket; held: Bucket; review: Bucket; awaiting: Bucket; unusual: number }>;
+  runs: number;
+  stopped: number;
+  totals: { released: Bucket; held: Bucket; review: Bucket; awaiting: Bucket };
+  vendors: Array<{ vendor_id: string; name: string; lines: number; amount: number; codes: RuleCode[] }>;
+  rules: Array<{ code: RuleCode; label: string; count: number }>;
+}
+
 export interface BusEvent {
   seq: number;
   ts: string;
@@ -79,6 +88,9 @@ export const api = {
   samples: () => call<{ samples: Array<{ name: string; description: string }> }>('/api/samples'),
   sampleFiles: (name: string) => call<{ files: Record<string, string> }>(`/api/samples/${name}/files`),
   runs: () => call<{ runs: RunListItem[] }>('/api/runs'),
+  dashboard: () => call<Dashboard>('/api/dashboard'),
+  bank: () => call<{ live_payments: number }>('/api/bank'),
+  resetBank: () => call<{ cleared: number }>('/api/bank/reset', json({ confirm: true })),
   run: (id: string) => call<RunDetail>(`/api/runs/${id}`),
   file: async (id: string, name: string): Promise<string> => {
     const res = await fetch(`/api/runs/${id}/file?name=${encodeURIComponent(name)}`);

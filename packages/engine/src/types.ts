@@ -69,7 +69,7 @@ export interface Dataset {
   emails: Email[];
 }
 
-export type RuleCode = 'C1' | 'R1' | 'R2' | 'R3' | 'R4' | 'R5' | 'R6' | 'R7' | 'R8' | 'R9';
+export type RuleCode = 'C1' | 'R1' | 'R2' | 'R3' | 'R4' | 'R5' | 'R6' | 'R7' | 'R8' | 'R9' | 'R10';
 export type Outcome = 'STOP' | 'HOLD' | 'REVIEW' | 'RELEASE';
 
 export interface Hit {
@@ -77,6 +77,35 @@ export interface Hit {
   outcome: 'HOLD' | 'REVIEW';
   reason: string;
   refs: SourceRef[];
+  /** R10 only: the earlier run that paid this invoice. */
+  earlier_run_id?: string;
+}
+
+/** An invoice this app has already paid in another run. */
+export interface PriorPayment {
+  run_id: string;
+  batch_id: string;
+  receipt_id: string;
+  vendor_id: string;
+  invoice_no: string;
+  paid_on: string;
+}
+
+export interface AnomalySignal {
+  kind: 'amount' | 'timing';
+  score: number;
+  reason: string;
+  refs: SourceRef[];
+}
+
+/** Advisory pattern score. Never changes an outcome. */
+export interface Anomaly {
+  /** 0-100, where 50 or more is unusual; null when the vendor has too little history. */
+  score: number | null;
+  unusual: boolean;
+  history_count: number;
+  /** Only the signals that are unusual, highest score first. */
+  signals: AnomalySignal[];
 }
 
 export interface LineResult {
@@ -93,6 +122,8 @@ export interface LineResult {
   hits: Hit[];
   /** Informational notes that do not change the outcome (e.g. R8 skipped). */
   notes: string[];
+  /** Missing on results saved before the score existed. */
+  anomaly?: Anomaly;
   refs: SourceRef[];
 }
 

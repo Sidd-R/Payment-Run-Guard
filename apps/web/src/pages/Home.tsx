@@ -7,6 +7,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api, ApiError, type Issue, type RunListItem } from '@/lib/api';
 import { STANDARD_INSTRUCTION, formatCost, formatDuration, formatInr, formatTime } from '@/lib/format';
+import { ResetBankButton, useMockBank } from '@/components/MockBank';
 import { StatusPill } from '@/components/Pills';
 import { cn } from '@/lib/utils';
 
@@ -83,6 +84,7 @@ function NewRun() {
   const [issues, setIssues] = useState<Issue[]>([]);
   const [error, setError] = useState('');
   const emailInput = useRef<HTMLInputElement>(null);
+  const bank = useMockBank();
 
   useEffect(() => { api.samples().then((s) => setSamples(s.samples)).catch(() => undefined); }, []);
 
@@ -162,6 +164,14 @@ function NewRun() {
       <label htmlFor="instruction" className="mt-6 block text-sm font-medium">Instruction</label>
       <Textarea id="instruction" value={instruction} onChange={(e) => setInstruction(e.target.value)} rows={2} className="mt-1.5 bg-card" />
       {instruction !== STANDARD && <p className="mt-1 text-xs text-review">Edited from the standard instruction. <button className="underline" onClick={() => setInstruction(STANDARD)}>Restore it</button></p>}
+
+      {inputName.startsWith('sample:') && bank.count > 0 && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-review/30 bg-review-bg p-4 text-sm">
+          <p className="max-w-[62ch]">The mock bank has {bank.count} payment{bank.count === 1 ? '' : 's'} from earlier runs. The samples share invoice numbers, so repeats will be held (R10). Reset it to see this sample from a clean start.</p>
+          <ResetBankButton onReset={bank.reset} />
+        </div>
+      )}
+      {bank.error && <p role="alert" className="mt-4 text-sm text-hold">{bank.error}</p>}
 
       {issues.length > 0 && (
         <div role="alert" className="mt-4 rounded-lg border border-hold/30 bg-hold-bg p-4 text-sm">

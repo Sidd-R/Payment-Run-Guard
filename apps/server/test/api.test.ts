@@ -6,9 +6,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { zipSync, strToU8 } from 'fflate';
+import { loadInputs, runChecks } from '@prg/engine';
 import { Store } from '@prg/mcp';
 import { createApp } from '../src/app.ts';
-import { config } from '../src/config.ts';
+import { config, ROOT } from '../src/config.ts';
+import { readCaseDir } from '../../../scripts/caseio.ts';
 import type { RunManager } from '../src/runner.ts';
 
 let server: Server;
@@ -43,7 +45,7 @@ describe('API', () => {
 
   it('lists samples without their expected answers', async () => {
     const s = await (await fetch(`${base}/api/samples`)).json();
-    expect(s.samples.map((x: any) => x.name)).toEqual(['hard-1', 'hard-2', 'normal']);
+    expect(s.samples.map((x: any) => x.name)).toEqual(['hard-1', 'hard-2', 'normal', 'unusual']);
     const f = await (await fetch(`${base}/api/samples/hard-1/files`)).json();
     expect(Object.keys(f.files)).toContain('emails/02_bank_change.txt');
     expect(Object.keys(f.files)).not.toContain('expected.json');
@@ -62,7 +64,7 @@ describe('API', () => {
     const list = await (await fetch(`${base}/api/runs`)).json();
     expect(list.runs[0].id).toBe(id);
     const file = await (await fetch(`${base}/api/runs/${id}/file?name=payment_batch.csv`)).text();
-    expect(file.split('\n')[0]).toBe('line_no,vendor_id,vendor_name,invoice_no,invoice_date,amount,bank_account,ifsc');
+    expect(file.split(/\r?\n/)[0]).toBe('line_no,vendor_id,vendor_name,invoice_no,invoice_date,amount,bank_account,ifsc');
   });
 
   it('accepts multipart uploads with emails.zip', async () => {
@@ -113,5 +115,23 @@ describe('API', () => {
     expect(bad.status).toBe(400);
     const unknown = await fetch(`${base}/api/runs/${id}/approvals/x`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"decision":"approve"}' });
     expect(unknown.status).toBe(409);
+  });
+
+  it('serves the dashboard and resets the mock bank only when confirmed and idle', async () => {
+    const post = (body?: string) => fetch(`${base}/api/bank/reset`, { method: 'POST', ...(body ? { headers: { 'Content-Type': 'application/json' }, body } : {}) });
+    const id = store.listRuns()[0]!.id;
+    store.saveResults(id, runChecks(loadInputs(readCaseDir(join(ROOT, 'samples', 'hard-1')))));
+    store.addPayment({ receipt_id: 'PAY-T', run_id: id, batch_id: 'PRB-2026-W51-83', line_no: 2, vendor_id: 'V102', invoice_no: 'KP/25-26/0201', amount_paise: 11_336_286, bank_account: '1', ifsc: 'I', approval_id: 'a' });
+    const dash = await (await fetch(`${base}/api/dashboard`)).json();
+    expect(dash.batches).toHaveLength(1);
+    expect(dash.totals.released).toEqual({ count: 1, amount: 11_336_286 });
+    expect(dash.totals.held).toEqual({ count: 3, amount: 64_011_666 });
+    expect(await (await fetch(`${base}/api/bank`)).json()).toEqual({ live_payments: 1 });
+
+    expect((await post()).status).toBe(400);
+    expect((await post('{"confirm":true}')).status).toBe(409);
+    for (const r of store.listRuns()) store.updateRun(r.id, { status: 'completed' });
+    expect(await (await post('{"confirm":true}')).json()).toEqual({ cleared: 1 });
+    expect(await (await fetch(`${base}/api/bank`)).json()).toEqual({ live_payments: 0 });
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   checkGstin, formatInr, gstinCheckChar, levenshtein, loadInputs, normInvoice, parseAmount, parseCsv,
-  NO_EMAILS_NOTE, runChecks, validateDraft, ValidationError, type Results,
+  NO_EMAILS_NOTE, runChecks, validateDraft, ValidationError, type PriorPayment, type Results,
 } from '../src/index.ts';
 
 // ---------- fixture builder ----------
@@ -26,7 +26,7 @@ function hist(vid: string, inv: string, amount: string, paid: string, utr = 'UTR
 }
 
 interface Fx { lines: Rec[]; vendors: Rec[]; history: Rec[]; emails?: Record<string, string>; control?: string }
-function run(fx: Fx): Results {
+function run(fx: Fx, paid: PriorPayment[] = []): Results {
   const total = fx.lines.reduce((s, l) => s + (parseAmount(l.amount ?? '') ?? 0), 0);
   const files: Record<string, string> = {
     'payment_batch.csv': csv(BH, fx.lines),
@@ -35,7 +35,7 @@ function run(fx: Fx): Results {
     'payment_history.csv': csv(HH, fx.history),
     ...fx.emails,
   };
-  return runChecks(loadInputs(files));
+  return runChecks(loadInputs(files), paid);
 }
 const base = (): Fx => ({
   vendors: [vendor('V1'), vendor('V2')],
@@ -319,5 +319,85 @@ describe('validateDraft', () => {
   });
   it('rejects rounded lakh figures that are not exact', () => {
     expect(validateDraft('₹4.3L held', r).ok).toBe(false);
+  });
+});
+
+// ---------- R10: already released in an earlier run ----------
+describe('R10 already released in an earlier run', () => {
+  const paid = (vendor_id: string, invoice_no: string): PriorPayment => ({ run_id: 'run-1', batch_id: 'B0', receipt_id: 'PAY-AB12CD34', vendor_id, invoice_no, paid_on: '2026-12-10' });
+
+  it('holds the same vendor and invoice in any format, and links the earlier run', () => {
+    const r = run(base(), [paid('V1', 'a 100')]);
+    expect(codesOf(r, 1)).toEqual(['R10']);
+    expect(outcomeOf(r, 1)).toBe('HOLD');
+    const hit = r.lines[0]!.hits[0]!;
+    expect(hit.earlier_run_id).toBe('run-1');
+    expect(hit.reason).toContain('PAY-AB12CD34');
+    expect(outcomeOf(r, 2)).toBe('RELEASE');
+  });
+  it('ignores the same invoice number from another vendor', () => {
+    expect(codesOf(run(base(), [paid('V2', 'A-100')]), 1)).toEqual([]);
+  });
+  it('still holds when the amount changed', () => {
+    const fx = base();
+    fx.lines[0]!.amount = '999.00';
+    expect(codesOf(run(fx, [paid('V1', 'A-100')]), 1)).toEqual(['R10']);
+  });
+  it('lets a summary quote the R10 reason', () => {
+    const r = run(base(), [paid('V1', 'A-100')]);
+    expect(validateDraft(r.lines[0]!.reason, r)).toEqual({ ok: true, unknown: [] });
+  });
+});
+
+// ---------- advisory pattern score ----------
+describe('advisory pattern score', () => {
+  /** Amounts 900-1100 paid every 30 days, last one 30 days before the payment date. */
+  const regular = (): Rec[] => [['A-1', '900.00', '2026-08-17'], ['A-2', '1100.00', '2026-09-16'], ['A-3', '1000.00', '2026-10-16'], ['A-4', '1000.00', '2026-11-15']].map(([i, a, d]) => hist('V1', i!, a!, d!));
+  const score = (amount: string, history = regular()) => {
+    const r = run({ vendors: [vendor('V1')], lines: [line(1, 'V1', 'A-100', amount)], history });
+    return { r, l: r.lines[0]!, a: r.lines[0]!.anomaly! };
+  };
+
+  it('gives a typical payment a low score', () => {
+    expect(score('1000.00').a).toEqual({ score: 0, unusual: false, history_count: 4, signals: [] });
+  });
+  it('matches a hand calculation at the boundary', () => {
+    // Median 1000, spread = max(1.4826 x 50, 15% x 1000) = 150, so unusual starts at 1000 + 3.5 x 150 = 1525.
+    expect(score('1524.00').a).toMatchObject({ score: 49, unusual: false });
+    expect(score('1525.00').a).toMatchObject({ score: 50, unusual: true });
+  });
+  it('flags amounts that are unusually high or low but never changes the outcome', () => {
+    for (const amount of ['2500.00', '200.00']) {
+      const { l, a } = score(amount);
+      expect(a.unusual).toBe(true);
+      expect(a.signals.map((s) => s.kind)).toEqual(['amount']);
+      expect(l.outcome).toBe('RELEASE');
+      expect(l.codes).toEqual([]);
+    }
+    expect(score('200.00').a.signals[0]!.reason).toContain('below');
+  });
+  it('flags a vendor paid again after a long silence', () => {
+    const old = regular().map((h) => ({ ...h, paid_on: h.paid_on!.replace('2026', '2025') }));
+    const { a, l } = score('1000.00', old);
+    expect(a.signals.map((s) => s.kind)).toEqual(['timing']);
+    expect(a.score).toBe(100);
+    expect(a.signals[0]!.refs).toEqual([{ file: 'payment_history.csv', row: 5, column: 'paid_on' }]);
+    expect(l.outcome).toBe('RELEASE');
+  });
+  it('gives no score with fewer than 4 past payments', () => {
+    expect(score('9000.00', regular().slice(0, 3)).a).toEqual({ score: null, unusual: false, history_count: 3, signals: [] });
+  });
+  it('ignores payments dated after the payment date', () => {
+    expect(score('1000.00', [...regular().slice(0, 3), hist('V1', 'A-9', '1000.00', '2026-12-30')]).a.history_count).toBe(3);
+  });
+  it('copes with identical amounts and same-day payments', () => {
+    const same = [1, 2, 3, 4].map((n) => hist('V1', `A-${n}`, '1000.00', '2026-11-15'));
+    expect(score('1100.00', same).a).toMatchObject({ unusual: false, history_count: 4 });
+    expect(score('5000.00', same).a).toMatchObject({ score: 100, unusual: true });
+  });
+  it('lets a summary quote the score and reason, but not invented figures', () => {
+    const { r, a } = score('2500.00');
+    expect(validateDraft(`Line 1 is unusual, score ${a.score}. ${a.signals[0]!.reason}`, r).ok).toBe(true);
+    expect(validateDraft('Line 1 is unusual, score 87 of a possible 4321.', r).ok).toBe(false);
   });
 });

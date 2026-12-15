@@ -22,5 +22,9 @@ export function diff(r: Results, e: Expected): string[] {
   for (const [no, text] of Object.entries(e.notes)) {
     if (!byNo.get(Number(no))?.notes.some((n) => n.includes(text))) out.push(`line ${no}: expected a note containing "${text}"`);
   }
+  if (e.unusual) {
+    const got = r.lines.filter((l) => l.anomaly?.unusual).map((l) => l.line_no);
+    if (got.join(',') !== e.unusual.join(',')) out.push(`unusual lines: expected [${e.unusual.join(',')}], got [${got.join(',')}]`);
+  }
   return out;
 }

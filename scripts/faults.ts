@@ -84,6 +84,26 @@ export function amountSpike(w: World, no: number, extraPaise: number): void {
   if (extraPaise > 0) flag(w, no, 'R8');
 }
 
+/** Advisory score: an amount well off the vendor's usual range, but at most 3 x median so R8 stays silent. */
+export function unusualAmount(w: World, no: number, multiple: number): void {
+  const l = line(w, no);
+  const median = medianPaise(w.history.filter((h) => h.vendor === l.vendor).map((h) => h.amount));
+  l.amount = Math.round(median * multiple / 100) * 100;
+  (w.unusual ??= new Set()).add(no);
+}
+
+/** Advisory score: the vendor has not been paid for months (all its history moves back by `days`). */
+export function dormantVendor(w: World, id: string, days: number): void {
+  w.history.filter((h) => h.vendor === id).forEach((h) => { h.paid = addDays(h.paid, -days); });
+  linesOf(w, id).forEach((l) => (w.unusual ??= new Set()).add(l.no));
+}
+
+/** Advisory score: too little history to score (keeps 3 payments). */
+export function shortHistory(w: World, id: string): void {
+  const rows = w.history.filter((h) => h.vendor === id);
+  w.history = w.history.filter((h) => h.vendor !== id || rows.indexOf(h) < 3);
+}
+
 /** Hard case 4: only 2 past payments, large amount → no R8, explained by a note. */
 export function thinHistorySpike(w: World, no: number): void {
   const l = line(w, no);

@@ -8,6 +8,7 @@ import type { Store, RunRow } from '@prg/mcp';
 import type { TrueForgeClient } from '@prg/trueforge';
 import { ROOT, STANDARD_INSTRUCTION, type Config } from './config.ts';
 import type { BusEvent, RunManager } from './runner.ts';
+import { buildDashboard } from './dashboard.ts';
 import { createRun, expandEmailsZip } from './runs.ts';
 import { readCaseDir } from '../../../scripts/caseio.ts';
 
@@ -99,6 +100,25 @@ export function createApp(d: AppDeps): express.Express {
       return { ...publicRun(r, d.runner), headline: results ? { ...results.headline, stop: results.stop ? { difference: results.stop.difference } : null } : null };
     });
     res.json({ runs });
+  });
+
+  app.get('/api/dashboard', (_req, res) => {
+    const runs = d.store.listRuns().flatMap((r) => {
+      const results = d.store.latestResults<Results>(r.id);
+      return results ? [{ id: r.id, created_at: r.created_at, results }] : [];
+    });
+    res.json(buildDashboard(runs, d.store.allPayments()));
+  });
+
+  app.get('/api/bank', (_req, res) => { res.json({ live_payments: d.store.livePaymentCount() }); });
+  // JSON body required, so another website cannot trigger this with a plain form post.
+  app.post('/api/bank/reset', (req, res) => {
+    if ((req.body as { confirm?: unknown } | undefined)?.confirm !== true) { res.status(400).json({ error: 'confirm must be true' }); return; }
+    if (d.store.listRuns().some((r) => ['running', 'waiting_approval', 'waiting_input'].includes(r.status))) {
+      res.status(409).json({ error: 'A run is still in progress. Finish or cancel it before resetting the mock bank.' });
+      return;
+    }
+    res.json({ cleared: d.store.voidPayments() });
   });
 
   app.get('/api/runs/:id', (req, res) => {

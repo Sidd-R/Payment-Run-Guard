@@ -4,5 +4,6 @@ export * from './gstin.ts';
 export * from './normalize.ts';
 export * from './csv.ts';
 export * from './load.ts';
+export * from './anomaly.ts';
 export * from './rules.ts';
 export * from './draft.ts';

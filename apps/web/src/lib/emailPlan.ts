@@ -5,6 +5,7 @@ import type { Approval, VerificationRequest } from './api';
 const NO_EMAIL: Array<[string, string]> = [
   ['R1', 'Already paid before: drop the line. There is nothing to ask the vendor.'],
   ['R2', 'Entered twice in this batch: drop the extra line.'],
+  ['R10', 'Already paid in an earlier run: drop the line.'],
   ['R7', 'Inactive or unknown vendor: fix the vendor master first.'],
   ['R4', 'Bank details differ from the vendor master: correct the batch line.'],
   ['R6', 'Invalid GSTIN: correct it in the vendor master.'],
