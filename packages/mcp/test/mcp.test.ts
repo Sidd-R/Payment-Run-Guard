@@ -138,6 +138,19 @@ describe('hard-1 sample end to end through the tools', () => {
     expect(store.payments(runId)).toHaveLength(lines.length);
     expect((await call(bank, 'release_payment_batch', { line_nos: lines })).error).toBe(true);
   });
+  it('pays a REVIEW line only after a human "release anyway" override plus approval, and never a HOLD line', async () => {
+    const review = checks.flagged_lines.find((l: any) => l.outcome === 'REVIEW').line_no as number;
+    approve(runId, 'release_payment_batch', { line_nos: [review] });
+    expect((await call(bank, 'release_payment_batch', { line_nos: [review] })).body).toContain(`line ${review} (REVIEW)`);
+    store.addOverrides(runId, [1], 'trying to force a held line');
+    approve(runId, 'release_payment_batch', { line_nos: [1] });
+    expect((await call(bank, 'release_payment_batch', { line_nos: [1] })).body).toMatch(/line 1 \(HOLD\)/);
+    store.addOverrides(runId, [review], 'Checked with the vendor: a separate invoice');
+    const r = await call(bank, 'release_payment_batch', { line_nos: [review] });
+    expect(r.error).toBe(false);
+    expect(store.payments(runId).map((p) => p.line_no)).toContain(review);
+    expect(store.payments(runId).map((p) => p.line_no)).not.toContain(1);
+  });
   it('sends a verification request to the master domain only after approval', async () => {
     const message = 'Please confirm the bank account change made on 2026-12-13 for the ₹4,20,000 payment on line 1.';
     expect((await call(bank, 'send_vendor_verification_request', { vendor_id: 'V101', message })).error).toBe(true);

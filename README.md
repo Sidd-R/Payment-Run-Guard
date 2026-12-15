@@ -89,6 +89,7 @@ docs/             RUBRIC.md, INPUT_CARD.md, DECISIONS.md
 **Trust and safety:**
 - Approval is enforced twice: TrueForge pauses the call, and the bank tool refuses to pay unless an approved, unused approval row for the same tool and the same arguments exists.
 - The bank refuses any line that is not RELEASE in the latest `run_checks` result, any repeat payment, and everything on a C1 stop.
+- **Release anyway (REVIEW only):** if the reviewer disagrees with a REVIEW flag (for example, the same amount really was a separate invoice), they click **Release anyway** on that line and give a reason. The app records the override, the agent is asked in a follow-up turn of the same TrueForge session to release that line, and TrueForge pauses for approval again. The bank pays a REVIEW line only if that human override is on record; HOLD and STOP lines can never be released this way (fix the source data and run again).
 - Verification requests go to the vendor master's domain, never to the sender of a suspicious email.
 - Cancel rejects pending approvals and cancels the TrueForge session.
 - MCP servers bind to 127.0.0.1 and check a bearer token on every request; tools resolve the run from the per-run token, never from model-supplied ids.

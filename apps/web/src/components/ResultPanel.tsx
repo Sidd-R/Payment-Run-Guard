@@ -1,9 +1,10 @@
 import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import type { Results, SourceRef } from '@prg/engine';
-import type { Payment, VerificationRequest } from '@/lib/api';
+import type { Override, Payment } from '@/lib/api';
 import { formatInr } from '@/lib/format';
 import { CodeChip, OutcomePill } from './Pills';
 import { RefLink } from './SourceSheet';
+import { ReviewQueue, type ReleaseAnywayState } from './ReviewQueue';
 
 const ORDER = { STOP: 0, HOLD: 1, REVIEW: 2, RELEASE: 3 } as const;
 
@@ -17,14 +18,19 @@ function Figure({ value, label, tone }: { value: string; label: string; tone: 'r
   );
 }
 
-export function ResultPanel({ results, summary, notes, payments, verifications, onOpen }: {
+export function ResultPanel({ runId, results, summary, notes, payments, overrides = [], releaseAnyway, onReleaseAnyway, onOpen }: {
+  runId: string;
   results: Results;
   summary: { text: string; validated?: boolean } | null;
   notes: Record<string, string>;
   payments: Payment[];
-  verifications: VerificationRequest[];
+  overrides?: Override[];
+  /** Release anyway is enabled only once the run has finished its own releases and emails. */
+  releaseAnyway: ReleaseAnywayState;
+  onReleaseAnyway: (lineNo: number, reason: string) => Promise<void>;
   onOpen: (r: SourceRef) => void;
 }) {
+  const overrideByLine = new Map(overrides.map((o) => [o.line_no, o]));
   const h = results.headline;
   const paid = new Map(payments.map((p) => [p.line_no, p]));
   const paidTotal = payments.reduce((s, p) => s + p.amount_paise, 0);
@@ -66,6 +72,8 @@ export function ResultPanel({ results, summary, notes, payments, verifications, 
         </section>
       )}
 
+      <ReviewQueue runId={runId} results={results} payments={payments} overrides={overrides} state={releaseAnyway} onRelease={onReleaseAnyway} onOpen={onOpen} />
+
       <section aria-labelledby="lines-title">
         <h2 id="lines-title" className="font-semibold">Payment lines</h2>
         <div className="mt-2 overflow-x-auto rounded-xl border bg-card">
@@ -78,6 +86,7 @@ export function ResultPanel({ results, summary, notes, payments, verifications, 
                 const note = notes[l.vendor_id];
                 const flagged = l.outcome === 'HOLD' || l.outcome === 'REVIEW';
                 const receipt = paid.get(l.line_no);
+                const override = overrideByLine.get(l.line_no);
                 return (
                   <tr key={l.line_no} className="border-b align-top last:border-0">
                     <td className="num px-3 py-3">
@@ -108,6 +117,7 @@ export function ResultPanel({ results, summary, notes, payments, verifications, 
                       )}
                       {l.notes.map((n, i) => <p key={i} className="mt-2 text-xs text-muted-foreground">{n}</p>)}
                       {note && flagged && <p className="mt-2 rounded-md bg-muted px-2.5 py-1.5 text-xs"><span className="font-medium">Investigator:</span> {note}</p>}
+                      {override && <p className="mt-2 text-xs text-review"><span className="font-medium">Released anyway by the reviewer:</span> “{override.reason}”</p>}
                       {receipt && (
                         <p className="num mt-1 text-xs text-release">
                           {receipt.rail === 'cashfree-sandbox'
@@ -124,19 +134,6 @@ export function ResultPanel({ results, summary, notes, payments, verifications, 
         </div>
       </section>
 
-      {verifications.length > 0 && (
-        <section aria-labelledby="ver-title" className="rounded-xl border bg-card p-5">
-          <h2 id="ver-title" className="font-semibold">Verification requests sent (mock outbox)</h2>
-          <ul className="mt-3 space-y-3 text-sm">
-            {verifications.map((v) => (
-              <li key={v.id}>
-                <p className="num font-medium">{v.id} to accounts@{v.to_domain} ({v.vendor_id})</p>
-                <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{v.message}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
     </div>
   );
 }

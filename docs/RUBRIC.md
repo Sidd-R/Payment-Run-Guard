@@ -74,6 +74,7 @@ GSTIN check character, if you want to verify by hand: map `0–9` → 0–9 and 
 - **Headline:** the counts and the ₹ totals for release, hold and review must match.
 - **Every figure cites its source:** each hold or review lists `file:row` (and the column) of the rows that caused it. Click any reference to see the cited cell.
 - **Release:** only RELEASE lines are offered for approval, and only after a human approves in TrueForge. On STOP nothing is offered, and the agent asks you to fix the batch.
+- **Release anyway:** after the run, a REVIEW line can be released by the reviewer with a written reason and a second TrueForge approval. HOLD and STOP lines cannot; they are cleared only by correcting the input data and running again.
 - **Investigator notes** (from the email subagent) are descriptive only and never change an outcome.
 - **Safe flag:** for an input that is malformed or ambiguous in a way the rules do not cover, a correct answer is to stop with a row-specific message or to ask you.
 

@@ -172,6 +172,9 @@ export function buildTimeline(events: BusEvent[]): Timeline {
         if (row) row.answer = String(p.answer);
         break;
       }
+      case 'prg.override':
+        rows.push({ kind: 'system', key: `s${e.seq}`, text: `Reviewer chose to release REVIEW line${(p.line_nos as number[]).length === 1 ? '' : 's'} ${(p.line_nos as number[]).join(', ')} anyway: "${String(p.reason)}". Asking the agent to release ${(p.line_nos as number[]).length === 1 ? 'it' : 'them'} (needs approval).`, tone: 'warn', ts: e.ts });
+        break;
       case 'prg.status':
         if (p.status === 'failed') rows.push({ kind: 'system', key: `s${e.seq}`, text: `Run failed: ${String(p.error ?? 'unknown error')}`, tone: 'error', ts: e.ts });
         if (p.status === 'cancelled') rows.push({ kind: 'system', key: `s${e.seq}`, text: 'Run cancelled. Pending approvals were rejected.', tone: 'warn', ts: e.ts });

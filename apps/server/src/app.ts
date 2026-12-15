@@ -112,6 +112,7 @@ export function createApp(d: AppDeps): express.Express {
       notes: d.store.notes(r.id),
       approvals: d.store.approvals(r.id).map(({ id, tool, args_json, status, created_at, decided_at }) => ({ id, tool, args: JSON.parse(args_json) as unknown, status, created_at, decided_at })),
       payments: d.store.payments(r.id),
+      overrides: d.store.overrides(r.id),
       verification_requests: d.store.verificationRequests(r.id),
     });
   });
@@ -153,6 +154,14 @@ export function createApp(d: AppDeps): express.Express {
     if (!answer?.trim()) { res.status(400).json({ error: 'answer is required' }); return; }
     await d.runner.answer(req.params.id, req.params.callId, answer.trim(), thread_id ?? 'main');
     res.json({ ok: true });
+  });
+
+  app.post('/api/runs/:id/release-reviewed', (req, res) => {
+    const { line_nos, reason } = (req.body ?? {}) as { line_nos?: unknown; reason?: unknown };
+    if (!Array.isArray(line_nos) || !line_nos.every((n) => Number.isInteger(n))) { res.status(400).json({ error: 'line_nos must be a list of line numbers' }); return; }
+    if (typeof reason !== 'string') { res.status(400).json({ error: 'reason is required' }); return; }
+    d.runner.releaseReviewed(req.params.id, line_nos as number[], reason);
+    res.status(202).json({ ok: true });
   });
 
   app.post('/api/runs/:id/cancel', async (req, res) => {

@@ -70,6 +70,9 @@ CREATE TABLE IF NOT EXISTS mock_payments (
 CREATE TABLE IF NOT EXISTS payout_rail_records (
   receipt_id TEXT PRIMARY KEY, rail TEXT NOT NULL, status TEXT NOT NULL, rail_ref TEXT, utr TEXT, detail TEXT
 );
+CREATE TABLE IF NOT EXISTS review_overrides (
+  run_id TEXT NOT NULL, line_no INTEGER NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (run_id, line_no)
+);
 CREATE TABLE IF NOT EXISTS mock_verification_requests (
   id TEXT PRIMARY KEY, run_id TEXT NOT NULL, vendor_id TEXT NOT NULL, to_domain TEXT NOT NULL, message TEXT NOT NULL,
   approval_id TEXT NOT NULL, created_at TEXT NOT NULL
@@ -181,6 +184,15 @@ export class Store {
   notes(runId: string): Record<string, string> {
     const rows = this.db.prepare('SELECT vendor_id, note FROM investigator_notes WHERE run_id = ?').all(runId) as Array<{ vendor_id: string; note: string }>;
     return Object.fromEntries(rows.map((r) => [r.vendor_id, r.note]));
+  }
+
+  // ---- release-anyway overrides (written only by the HTTP API, from a human in the app) ----
+  addOverrides(runId: string, lineNos: number[], reason: string): void {
+    const ins = this.db.prepare('INSERT OR REPLACE INTO review_overrides VALUES (?, ?, ?, ?)');
+    this.db.transaction(() => lineNos.forEach((n) => ins.run(runId, n, reason, now())))();
+  }
+  overrides(runId: string): Array<{ line_no: number; reason: string; created_at: string }> {
+    return this.db.prepare('SELECT line_no, reason, created_at FROM review_overrides WHERE run_id = ? ORDER BY line_no').all(runId) as never;
   }
 
   // ---- mock bank ----

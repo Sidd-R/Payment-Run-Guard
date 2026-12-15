@@ -34,6 +34,7 @@ export interface Approval {
 }
 
 export interface Payment { receipt_id: string; line_no: number; vendor_id: string; amount_paise: number; created_at: string; rail: string; status: string; rail_ref: string | null; utr: string | null; detail: string | null }
+export interface Override { line_no: number; reason: string; created_at: string }
 export interface VerificationRequest { id: string; vendor_id: string; to_domain: string; message: string; created_at: string }
 
 export interface RunDetail {
@@ -44,6 +45,7 @@ export interface RunDetail {
   notes: Record<string, string>;
   approvals: Approval[];
   payments: Payment[];
+  overrides: Override[];
   verification_requests: VerificationRequest[];
 }
 
@@ -86,5 +88,6 @@ export const api = {
   startRun: (form: FormData) => call<{ id: string }>('/api/runs', { method: 'POST', body: form }),
   decide: (id: string, approvalId: string, decision: 'approve' | 'reject', reason?: string) => call(`/api/runs/${id}/approvals/${approvalId}`, json({ decision, reason })),
   answer: (id: string, callId: string, answer: string, threadId: string) => call(`/api/runs/${id}/questions/${callId}`, json({ answer, thread_id: threadId })),
+  releaseReviewed: (id: string, lineNos: number[], reason: string) => call(`/api/runs/${id}/release-reviewed`, json({ line_nos: lineNos, reason })),
   cancel: (id: string) => call(`/api/runs/${id}/cancel`, { method: 'POST' }),
 };

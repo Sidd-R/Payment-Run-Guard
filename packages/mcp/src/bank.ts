@@ -17,7 +17,7 @@ export function bankEndpoint(rc: RunContext, rail: PayoutRail = mockRail): McpEn
 
   const release: McpToolDef = {
     name: 'release_payment_batch',
-    description: `Release (pay) the given batch lines through the ${rail.name === 'mock' ? 'mock bank' : 'Cashfree Payouts sandbox (test money only)'}. Requires human approval. Only lines whose outcome is RELEASE in the latest run_checks result are accepted; anything else is refused. Returns one receipt per line with its payout status; lines the rail did not pay are listed as not paid.`,
+    description: `Release (pay) the given batch lines through the ${rail.name === 'mock' ? 'mock bank' : 'Cashfree Payouts sandbox (test money only)'}. Requires human approval. Only lines whose outcome is RELEASE in the latest run_checks result are accepted, plus REVIEW lines that the human reviewer chose to release anyway in the app; anything else (HOLD, STOP, other REVIEW lines) is refused. Returns one receipt per line with its payout status; lines the rail did not pay are listed as not paid.`,
     inputSchema: { line_nos: z.array(z.number().int()).min(1) },
     annotations: { readOnlyHint: false, destructiveHint: true },
     handler: guard(async (a, ctx) => {
@@ -27,9 +27,12 @@ export function bankEndpoint(rc: RunContext, rail: PayoutRail = mockRail): McpEn
       if (results.stop) return fail(`Refused: the run is stopped (C1). ${results.stop.reason}`);
       if (new Set(lineNos).size !== lineNos.length) return fail('Refused: line_nos contains duplicates.');
       const byNo = new Map(results.lines.map((l) => [l.line_no, l]));
-      const bad = lineNos.filter((n) => byNo.get(n)?.outcome !== 'RELEASE');
+      // A REVIEW line is payable only if a human chose "Release anyway" for it in the app (never set by the model).
+      const overridden = new Set(rc.store.overrides(run.id).map((o) => o.line_no));
+      const payable = (n: number): boolean => byNo.get(n)?.outcome === 'RELEASE' || (byNo.get(n)?.outcome === 'REVIEW' && overridden.has(n));
+      const bad = lineNos.filter((n) => !payable(n));
       if (bad.length) {
-        return fail(`Refused: only RELEASE lines can be paid. Not releasable: ${bad.map((n) => `line ${n} (${byNo.get(n)?.outcome ?? 'not in batch'})`).join(', ')}. Nothing was paid.`);
+        return fail(`Refused: only RELEASE lines, and REVIEW lines a reviewer chose to release anyway in the app, can be paid. Not releasable: ${bad.map((n) => `line ${n} (${byNo.get(n)?.outcome ?? 'not in batch'})`).join(', ')}. Nothing was paid.`);
       }
       const paid = new Set(rc.store.payments(run.id).map((p) => p.line_no));
       const again = lineNos.filter((n) => paid.has(n));
