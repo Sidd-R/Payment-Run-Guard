@@ -220,6 +220,8 @@ export class RunManager {
     const results = this.store.latestResults<Results>(runId);
     if (!results) throw new Error('This run has no check results.');
     if (results.stop) throw new Error('The run is stopped (C1); nothing can be released.');
+    const file = this.store.bankFile(runId);
+    if (file) throw new Error(`The bank file ${file.file_name} was generated for this run, so the run is locked. Fix and re-run to pay more lines.`);
     if (!lineNos.length || new Set(lineNos).size !== lineNos.length) throw new Error('Give each line number once.');
     if (reason.trim().length < 10 || reason.trim().length > 1000) throw new Error('Give a reason between 10 and 1000 characters; it is kept in the audit trail.');
     if (!byName.trim() || byName.trim().length > 80) throw new Error('Your name is required (up to 80 characters).');

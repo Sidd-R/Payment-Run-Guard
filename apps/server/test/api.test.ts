@@ -60,6 +60,7 @@ describe('API', () => {
     const detail = await (await fetch(`${base}/api/runs/${id}`)).json();
     expect(detail.run.instruction).toMatch(/^Review this payment batch/);
     expect(detail.run.run_token).toBeUndefined();
+    expect(detail.run.practice).toBe(1); // samples always run as practice
     expect(detail.files.map((f: any) => f.filename)).toContain('payment_batch.csv');
     const list = await (await fetch(`${base}/api/runs`)).json();
     expect(list.runs[0].id).toBe(id);
@@ -117,17 +118,17 @@ describe('API', () => {
     expect(unknown.status).toBe(409);
   });
 
-  it('serves the dashboard and resets the mock bank only when confirmed and idle', async () => {
-    const post = (body?: string) => fetch(`${base}/api/bank/reset`, { method: 'POST', ...(body ? { headers: { 'Content-Type': 'application/json' }, body } : {}) });
+  it('serves the dashboard and the audit CSV; there is no mock-bank reset', async () => {
     const id = store.listRuns()[0]!.id;
+    expect(store.getRun(id)!.practice).toBe(0); // an upload is real unless practice is ticked
     store.saveResults(id, runChecks(loadInputs(readCaseDir(join(ROOT, 'samples', 'hard-1')))));
     store.addPayment({ receipt_id: 'PAY-T', run_id: id, batch_id: 'PRB-2026-W51-83', line_no: 2, vendor_id: 'V102', invoice_no: 'KP/25-26/0201', amount_paise: 11_336_286, bank_account: '1', ifsc: 'I', approval_id: 'a' });
     const dash = await (await fetch(`${base}/api/dashboard`)).json();
     expect(dash.batches).toHaveLength(1);
+    expect(dash.batches[0].practice).toBe(false);
     expect(dash.vendors[0]).toMatchObject({ name: 'Acme Traders', risk: { score: 25, level: 'medium', history: [{ batch_id: 'PRB-2026-W51-83', run_id: id, codes: ['R5', 'R9'], points: 25 }] } });
     expect(dash.totals.released).toEqual({ count: 1, amount: 11_336_286 });
     expect(dash.totals.held).toEqual({ count: 3, amount: 64_011_666 });
-    expect(await (await fetch(`${base}/api/bank`)).json()).toEqual({ live_payments: 1 });
 
     const csv = await fetch(`${base}/api/runs/${id}/audit.csv`);
     expect(csv.headers.get('content-type')).toMatch(/^text\/csv/);
@@ -139,10 +140,22 @@ describe('API', () => {
     const detail = await (await fetch(`${base}/api/runs/${id}`)).json();
     expect(detail.vendor_risk).toEqual({}); // this batch's own flags are not history
 
-    expect((await post()).status).toBe(400);
-    expect((await post('{"confirm":true}')).status).toBe(409);
-    for (const r of store.listRuns()) store.updateRun(r.id, { status: 'completed' });
-    expect(await (await post('{"confirm":true}')).json()).toEqual({ cleared: 1 });
-    expect(await (await fetch(`${base}/api/bank`)).json()).toEqual({ live_payments: 0 });
+    const reset = await fetch(`${base}/api/bank/reset`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"confirm":true}' });
+    expect(reset.status).toBe(404);
+    expect(store.livePaymentCount()).toBe(1);
+  });
+
+  it('starts an upload as a practice run when asked, and a sample upload always as practice', async () => {
+    const sample = (await (await fetch(`${base}/api/samples/normal/files`)).json()).files as Record<string, string>;
+    const upload = async (fields: Record<string, string>): Promise<number> => {
+      const form = new FormData();
+      for (const [k, f] of [['payment_batch', 'payment_batch.csv'], ['batch_control', 'batch_control.json'], ['vendor_master', 'vendor_master.csv'], ['payment_history', 'payment_history.csv']] as const) form.append(k, new Blob([sample[f]!]), f);
+      for (const [k, v] of Object.entries(fields)) form.append(k, v);
+      const { id } = await (await fetch(`${base}/api/runs`, { method: 'POST', body: form })).json();
+      return store.getRun(id)!.practice;
+    };
+    expect(await upload({ practice: 'true' })).toBe(1);
+    expect(await upload({ practice: 'false' })).toBe(0);
+    expect(await upload({ input_name: 'sample: normal' })).toBe(1);
   });
 });

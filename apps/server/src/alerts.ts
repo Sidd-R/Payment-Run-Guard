@@ -27,7 +27,8 @@ export function buildAlert(store: Store, runId: string, status: RunStatus, publi
   const run = store.getRun(runId);
   if (!run) return null;
   const r = store.latestResults<Results>(runId);
-  const batch = r?.batch_id ?? run.input_name;
+  // Practice runs (samples) say so, so nobody treats a demo alert as real money.
+  const batch = `${run.practice ? '[Practice] ' : ''}${r?.batch_id ?? run.input_name}`;
   const url = `${publicUrl.replace(/\/$/, '')}/runs/${runId}`;
   const totals = r && !r.stop
     ? [`Release ${plural(r.headline.release.count, 'line')} · ${formatInr(r.headline.release.amount)}`, `Held ${plural(r.headline.hold.count, 'line')} · ${formatInr(r.headline.hold.amount)}`, `Review ${plural(r.headline.review.count, 'line')} · ${formatInr(r.headline.review.amount)}`].join(' | ')

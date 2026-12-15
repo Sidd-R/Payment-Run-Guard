@@ -1,7 +1,7 @@
 /** Resolve the calling run from the per-run token header and load its dataset. */
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { loadInputs, type Dataset, type Results } from '@prg/engine';
+import { DEFAULT_SETTINGS, loadInputs, parseSettings, type Dataset, type Results, type RuleSettings } from '@prg/engine';
 import type { Store, RunRow, RunStatus } from './db.ts';
 import type { ToolContext } from './http.ts';
 
@@ -41,6 +41,12 @@ export class RunContext {
     const entry = { id: this.datasetId(runId), ds: loadInputs(this.files(runId)) };
     this.datasets.set(runId, entry);
     return entry;
+  }
+
+  /** The rule settings fixed when the run started (the defaults for older runs). */
+  settings(run: RunRow): RuleSettings {
+    if (!run.settings_json) return DEFAULT_SETTINGS;
+    return parseSettings(JSON.parse(run.settings_json)).settings;
   }
 
   results(runId: string): Results {

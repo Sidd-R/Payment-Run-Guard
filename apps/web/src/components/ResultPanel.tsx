@@ -1,7 +1,10 @@
+import type { ReactNode } from 'react';
 import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { Anomaly, Results, SourceRef } from '@prg/engine';
-import type { OverrideRow, Payment, VendorRisk } from '@/lib/api';
+import type { FixAction, FixRequest, OverrideRow, Payment, VendorRisk } from '@/lib/api';
+import { Evidence } from './Evidence';
+import { LineFix, type FixState } from './Fixes';
 import { OverrideNote } from './Override';
 import { AmountChart, DomainDiff } from './Charts';
 import { RiskReason, RiskTag } from './RiskTag';
@@ -34,7 +37,15 @@ export interface OverrideActions {
   undo: (lineNo: number) => Promise<void>;
 }
 
-export function ResultPanel({ runId, results, summary, notes, risk = {}, payments, overrides = [], actions, releaseAnyway, onReleaseAnyway, onOpen }: {
+/** Fixes staged on held lines, sent together by the re-run bar. */
+export interface FixControls {
+  state: FixState;
+  staged: FixRequest[];
+  stage: (f: FixRequest) => void;
+  unstage: (lineNo: number, action: FixAction) => void;
+}
+
+export function ResultPanel({ runId, results, summary, notes, risk = {}, payments, overrides = [], actions, releaseAnyway, onReleaseAnyway, onOpen, fix, fixedBefore, top, afterVerdict }: {
   runId: string;
   results: Results;
   risk?: Record<string, VendorRisk>;
@@ -47,6 +58,13 @@ export function ResultPanel({ runId, results, summary, notes, risk = {}, payment
   releaseAnyway: ReleaseAnywayState;
   onReleaseAnyway: (lineNo: number, reason: string, by: string) => Promise<void>;
   onOpen: (r: SourceRef) => void;
+  fix?: FixControls;
+  /** On a re-run: what was fixed on each line before it ran. */
+  fixedBefore?: Map<number, string[]>;
+  /** Shown above the verdict (the re-run summary). */
+  top?: ReactNode;
+  /** Shown under the verdict (the bank file). */
+  afterVerdict?: ReactNode;
 }) {
   const overrideByLine = new Map(overrides.filter((o) => !o.revoked_at).map((o) => [o.line_no, o]));
   const h = results.headline;
@@ -56,6 +74,7 @@ export function ResultPanel({ runId, results, summary, notes, risk = {}, payment
 
   return (
     <div className="space-y-6">
+      {top}
       {results.stop ? (
         <section className="rounded-xl border-2 border-stop bg-card p-5">
           <p className="flex items-center gap-2 text-sm font-medium"><ShieldAlert className="size-4" aria-hidden />Run stopped (C1). Nothing was released.</p>
@@ -71,6 +90,8 @@ export function ResultPanel({ runId, results, summary, notes, risk = {}, payment
             label={payments.length ? `Released ${payments.length} line${payments.length === 1 ? '' : 's'}` : `Release ${h.release.count} line${h.release.count === 1 ? '' : 's'} after approval`} />
         </section>
       )}
+
+      {afterVerdict}
 
       {(results.run_notes ?? []).map((n, i) => (
         <p key={i} role="note" className="flex items-start gap-2 rounded-xl border border-review/40 bg-card px-4 py-3 text-sm">
@@ -132,12 +153,14 @@ export function ResultPanel({ runId, results, summary, notes, risk = {}, payment
                                 {hit.earlier_run_id && <Link to={`/runs/${hit.earlier_run_id}`} className="rounded text-xs text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">Open the earlier run</Link>}
                               </p>
                               {hit.domains && <DomainDiff d={hit.domains} />}
+                              {hit.evidence && <Evidence e={hit.evidence} tone={hit.outcome} />}
                             </li>
                           ))}
                         </ul>
                       ) : (
                         <p className="text-muted-foreground">{l.reason}</p>
                       )}
+                      {fixedBefore?.get(l.line_no)?.map((t, i) => <p key={i} className="mt-2 rounded-md bg-accent px-2.5 py-1.5 text-xs"><span className="font-medium">Fixed before this run:</span> {t}</p>)}
                       {l.notes.map((n, i) => <p key={i} className="mt-2 text-xs text-muted-foreground">{n}</p>)}
                       {l.amount_profile && <AmountChart p={l.amount_profile} outcome={l.outcome} />}
                       {l.anomaly?.unusual && <PatternNote a={l.anomaly} onOpen={onOpen} />}
@@ -149,6 +172,10 @@ export function ResultPanel({ runId, results, summary, notes, risk = {}, payment
                             ? <>Paid via Cashfree sandbox · {receipt.status.toLowerCase()} · transfer {receipt.rail_ref ?? 'pending'}{receipt.utr ? ` · UTR ${receipt.utr}` : ''} · receipt {receipt.receipt_id}</>
                             : <>Paid · receipt {receipt.receipt_id}</>}
                         </p>
+                      )}
+                      {fix && !receipt && !override && (
+                        <LineFix line={l} state={fix.state} staged={fix.staged.filter((f) => f.line_no === l.line_no)}
+                          onStage={fix.stage} onUnstage={(a) => fix.unstage(l.line_no, a)} />
                       )}
                     </td>
                   </tr>

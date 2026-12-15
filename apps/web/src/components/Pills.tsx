@@ -32,6 +32,14 @@ export function StatusPill({ status }: { status: string }) {
   );
 }
 
+/** A practice run: pretend payments that never block, and are never blocked by, another run. */
+export function PracticeTag({ className }: { className?: string }) {
+  return (
+    <span title="Practice run: payments here are pretend. They never block another run, and earlier payments never block this one."
+      className={cn('inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground ring-1 ring-border ring-inset', className)}>Practice</span>
+  );
+}
+
 export function CodeChip({ code }: { code: string }) {
   return <span className="rounded border bg-card px-1.5 py-px text-xs font-medium text-foreground">{code}</span>;
 }

@@ -42,7 +42,8 @@ export function fit(value: number, past: number[], minSpreadShare: number): Fit 
 
 const wholeRupees = (paise: number): string => formatInr(Math.round(paise / 100) * 100);
 
-export function scoreLine(l: PaymentLine, ds: Dataset): Anomaly {
+/** unusualAt: the score at which a line is marked unusual (a rule setting); the score itself does not change. */
+export function scoreLine(l: PaymentLine, ds: Dataset, unusualAt = ANOMALY.unusualScore): Anomaly {
   const pay = ds.control.payment_date;
   const past = ds.history.filter((h) => h.vendor_id === l.vendor_id && daysBetween(h.paid_on, pay) >= 0);
   if (past.length < ANOMALY.minHistory) return { score: null, unusual: false, history_count: past.length, signals: [] };
@@ -75,7 +76,7 @@ export function scoreLine(l: PaymentLine, ds: Dataset): Anomaly {
 
   const score = Math.max(0, ...signals.map((s) => s.score));
   return {
-    score, unusual: score >= ANOMALY.unusualScore, history_count: past.length,
-    signals: signals.filter((s) => s.score >= ANOMALY.unusualScore).sort((a, b) => b.score - a.score),
+    score, unusual: score >= unusualAt, history_count: past.length,
+    signals: signals.filter((s) => s.score >= unusualAt).sort((a, b) => b.score - a.score),
   };
 }

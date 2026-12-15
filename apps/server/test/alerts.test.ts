@@ -51,6 +51,13 @@ describe('alert content', () => {
     expect(buildAlert(store, runId, 'running', URL_BASE)).toBeNull();
     expect(buildAlert(store, runId, 'cancelled', URL_BASE)).toBeNull();
   });
+  it('marks practice runs', () => {
+    const { store, runId } = seed();
+    const practice = randomUUID();
+    store.createRun({ id: practice, instruction: 't', input_name: 'sample: hard-1', run_token: randomUUID(), model: null, practice: true });
+    store.saveResults(practice, store.latestResults(runId));
+    expect(buildAlert(store, practice, 'completed', URL_BASE)!.title).toBe('Run finished: [Practice] PRB-2026-W51-83');
+  });
   it('builds a Slack message with a button and a Teams adaptive card', () => {
     const a = { event: 'approval' as const, title: 'Approval needed: B1', lines: ['Release 1 payment, ₹10'], url: `${URL_BASE}/runs/x` };
     expect(alertBody(a, 'slack')).toMatchObject({ text: expect.stringContaining('Approval needed: B1'), blocks: [{ type: 'section' }, { type: 'actions', elements: [{ url: a.url, text: { text: 'Review and approve' } }] }] });

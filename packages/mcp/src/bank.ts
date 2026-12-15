@@ -20,7 +20,8 @@ export interface BankEndpoint extends McpEndpointDef {
 export function bankEndpoint(rc: RunContext, rail: PayoutRail = mockRail): BankEndpoint {
   /** vendor|invoice keys a release call is paying right now (the rail call is async). */
   const inFlight = new Set<string>();
-  const invoiceKey = (l: { vendor_id: string; invoice_no: string }): string => `${l.vendor_id}|${normInvoice(l.invoice_no)}`;
+  /** Practice runs only ever clash with themselves; real runs share one key space. */
+  const invoiceKey = (run: RunRow, l: { vendor_id: string; invoice_no: string }): string => `${run.practice ? `practice:${run.id}` : 'real'}|${l.vendor_id}|${normInvoice(l.invoice_no)}`;
   const guard = (fn: McpToolDef['handler']): McpToolDef['handler'] => async (args, ctx) => {
     try { return await fn(args, ctx); } catch (err) { return fail(err instanceof Error ? err.message : String(err)); }
   };
@@ -33,6 +34,8 @@ export function bankEndpoint(rc: RunContext, rail: PayoutRail = mockRail): BankE
   async function releaseLines(run: RunRow, lineNos: number[]): Promise<CallToolResult> {
     const results = rc.results(run.id);
     if (results.stop) return fail(`Refused: the run is stopped (C1). ${results.stop.reason}`);
+    const file = rc.store.bankFile(run.id);
+    if (file) return fail(`Refused: the bank file ${file.file_name} was generated for this run, so the run is locked. Nothing was paid.`);
     if (!lineNos.length) return fail('Refused: no lines given. Nothing was paid.');
     if (new Set(lineNos).size !== lineNos.length) return fail('Refused: line_nos contains duplicates.');
     const byNo = new Map(results.lines.map((l) => [l.line_no, l]));
@@ -50,18 +53,18 @@ export function bankEndpoint(rc: RunContext, rail: PayoutRail = mockRail): BankE
     // Another run may have paid the same invoice after this run was checked.
     const prior = new Map(rc.store.priorPayments(run.id).map((p) => [`${p.vendor_id}|${normInvoice(p.invoice_no)}`, p]));
     const repeats = lines.flatMap((l) => { const p = prior.get(`${l.vendor_id}|${normInvoice(l.invoice_no)}`); return p ? [`line ${l.line_no} (${l.invoice_no}, receipt ${p.receipt_id})`] : []; });
-    const busy = lines.filter((l) => inFlight.has(invoiceKey(l))).map((l) => `line ${l.line_no} (${l.invoice_no})`);
+    const busy = lines.filter((l) => inFlight.has(invoiceKey(run, l))).map((l) => `line ${l.line_no} (${l.invoice_no})`);
     if (busy.length) return fail(`Refused: another run is paying the same invoice right now: ${busy.join(', ')}. Nothing was paid. Call run_checks again to get the updated outcomes.`);
     if (repeats.length) return fail(`Refused: already paid in an earlier run: ${repeats.join(', ')}. Nothing was paid. Call run_checks again to get the updated outcomes.`);
     const approvalId = rc.store.consumeApproval(run.id, 'release_payment_batch', { line_nos: lineNos });
     if (!approvalId) return fail('Refused: no human approval on record for exactly these lines. Nothing was paid.');
     // Hold these invoices while the rail is paying, so a concurrent run cannot pay them in the meantime.
-    lines.forEach((l) => inFlight.add(invoiceKey(l)));
+    lines.forEach((l) => inFlight.add(invoiceKey(run, l)));
     let outcome;
     try {
       outcome = await rail.pay(run.id, results.batch_id, lines.map((l) => ({ line_no: l.line_no, vendor_id: l.vendor_id, vendor_name: byNo.get(l.line_no)?.vendor_name || l.vendor_id, invoice_no: l.invoice_no, amount_paise: l.amount })));
     } finally {
-      lines.forEach((l) => inFlight.delete(invoiceKey(l)));
+      lines.forEach((l) => inFlight.delete(invoiceKey(run, l)));
     }
     const record = rc.store.db.prepare('INSERT INTO payout_rail_records VALUES (?, ?, ?, ?, ?, ?)');
     const receipts = rc.store.db.transaction(() => outcome.map((o) => {

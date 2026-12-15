@@ -1,4 +1,4 @@
-import { THRESHOLDS } from './rules.ts';
+import { DEFAULT_SETTINGS, SETTING_FIELDS } from './settings.ts';
 import type { Results } from './types.ts';
 
 const DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
@@ -43,7 +43,8 @@ export function allowedFigures(r: Results): { numbers: Set<string>; dates: Set<s
     x.dates.forEach((d) => dates.add(d));
   };
   const addPaise = (p: number): void => { numbers.add(key(p / 100)); numbers.add(key(Math.abs(p) / 100)); };
-  Object.values(THRESHOLDS).forEach((t) => numbers.add(key(t)));
+  const s = r.settings ?? DEFAULT_SETTINGS;
+  SETTING_FIELDS.forEach((f) => numbers.add(key(s[f.key])));
   for (const b of Object.values(r.headline)) { numbers.add(key(b.count)); addPaise(b.amount); }
   if (r.stop) { addPaise(r.stop.batch_total); addPaise(r.stop.control_total); addPaise(r.stop.difference); addText(r.stop.reason); }
   numbers.add(key(r.lines.length));

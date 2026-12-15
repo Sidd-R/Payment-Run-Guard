@@ -7,8 +7,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api, ApiError, type Issue, type RunListItem } from '@/lib/api';
 import { STANDARD_INSTRUCTION, formatCost, formatDuration, formatInr, formatTime } from '@/lib/format';
-import { ResetBankButton, useMockBank } from '@/components/MockBank';
-import { StatusPill } from '@/components/Pills';
+import { PracticeTag, StatusPill } from '@/components/Pills';
 import { cn } from '@/lib/utils';
 
 const STANDARD = STANDARD_INSTRUCTION;
@@ -84,7 +83,8 @@ function NewRun() {
   const [issues, setIssues] = useState<Issue[]>([]);
   const [error, setError] = useState('');
   const emailInput = useRef<HTMLInputElement>(null);
-  const bank = useMockBank();
+  const [practice, setPractice] = useState(false);
+  const sample = inputName.startsWith('sample:');
 
   useEffect(() => { api.samples().then((s) => setSamples(s.samples)).catch(() => undefined); }, []);
 
@@ -117,6 +117,7 @@ function NewRun() {
     for (const e of emails) form.append('emails', e.blob, e.name);
     form.append('instruction', instruction);
     form.append('input_name', inputName);
+    form.append('practice', String(sample || practice));
     try {
       const { id } = await api.startRun(form);
       nav(`/runs/${id}`);
@@ -165,13 +166,15 @@ function NewRun() {
       <Textarea id="instruction" value={instruction} onChange={(e) => setInstruction(e.target.value)} rows={2} className="mt-1.5 bg-card" />
       {instruction !== STANDARD && <p className="mt-1 text-xs text-review">Edited from the standard instruction. <button className="underline" onClick={() => setInstruction(STANDARD)}>Restore it</button></p>}
 
-      {inputName.startsWith('sample:') && bank.count > 0 && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-review/30 bg-review-bg p-4 text-sm">
-          <p className="max-w-[62ch]">The mock bank has {bank.count} payment{bank.count === 1 ? '' : 's'} from earlier runs. The samples share invoice numbers, so repeats will be held (R10). Reset it to see this sample from a clean start.</p>
-          <ResetBankButton onReset={bank.reset} />
-        </div>
-      )}
-      {bank.error && <p role="alert" className="mt-4 text-sm text-hold">{bank.error}</p>}
+      <label className="mt-4 flex items-start gap-2.5 text-sm">
+        <input type="checkbox" className="mt-0.5 size-4 accent-primary" checked={sample || practice} disabled={sample} onChange={(e) => setPractice(e.target.checked)} />
+        <span>
+          <span className="font-medium">Practice run</span>
+          <span className="block text-muted-foreground">{sample
+            ? 'Samples always run as practice: payments are pretend, so you can run a sample as often as you like.'
+            : 'Payments are pretend: they never block a later run, and earlier payments never block this one. Leave it off for a real batch, so the same invoice can never be paid twice (R10).'}</span>
+        </span>
+      </label>
 
       {issues.length > 0 && (
         <div role="alert" className="mt-4 rounded-lg border border-hold/30 bg-hold-bg p-4 text-sm">
@@ -224,7 +227,7 @@ function PastRuns() {
                 <tr key={r.id} tabIndex={0} onClick={() => nav(`/runs/${r.id}`)} onKeyDown={(e) => e.key === 'Enter' && nav(`/runs/${r.id}`)}
                   className="cursor-pointer border-b last:border-0 hover:bg-muted/60 focus-visible:bg-muted focus-visible:outline-none">
                   <td className="num px-4 py-3 whitespace-nowrap">{formatTime(r.created_at)}</td>
-                  <td className="px-4 py-3">{r.input_name}</td>
+                  <td className="px-4 py-3">{r.input_name}{r.practice ? <PracticeTag className="ml-2" /> : null}</td>
                   <td className="px-4 py-3"><StatusPill status={r.status} /></td>
                   <td className="num px-4 py-3">{headline(r)}</td>
                   <td className="num px-4 py-3">{formatCost(r.cost_usd)}</td>

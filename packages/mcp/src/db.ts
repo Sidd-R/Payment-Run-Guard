@@ -23,7 +23,30 @@ export interface RunRow {
   cost_usd: number;
   summary_json: string | null;
   error: string | null;
+  /** 1 for a practice run (samples): its payments are pretend, never block another run and are never blocked by one. */
+  practice: number;
+  /** The run this one re-ran with fixes (null for a fresh upload). */
+  parent_run_id: string | null;
+  /** The rule settings this run checks with, fixed when it started (null: the defaults). */
+  settings_json: string | null;
+  /** What was fixed before this re-run, as JSON (null for a fresh upload). */
+  rerun_json: string | null;
 }
+
+/** The bank's bulk-payment file of a run. Once generated the run is locked: nothing more can be paid in it. */
+export interface BankFileRow {
+  run_id: string;
+  file_name: string;
+  sha256: string;
+  line_count: number;
+  total_paise: number;
+  content: string;
+  by_name: string;
+  created_at: string;
+}
+
+/** A change to the rule settings or the paying account, with who made it and why. */
+export interface SettingsLogRow { seq: number; key: string; created_at: string; by_name: string; reason: string; changes_json: string }
 
 /** A person's decision to let a REVIEW line be paid. The rule outcome stays REVIEW; this sits beside it. */
 export interface OverrideRow {
@@ -56,7 +79,7 @@ CREATE TABLE IF NOT EXISTS runs (
   instruction TEXT NOT NULL, input_name TEXT NOT NULL, run_token TEXT NOT NULL UNIQUE,
   trueforge_session_id TEXT, turn_id TEXT, model TEXT,
   input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, cache_read_tokens INTEGER NOT NULL DEFAULT 0,
-  cost_usd REAL NOT NULL DEFAULT 0, summary_json TEXT, error TEXT
+  cost_usd REAL NOT NULL DEFAULT 0, summary_json TEXT, error TEXT, practice INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS run_files (
   run_id TEXT NOT NULL, kind TEXT NOT NULL, filename TEXT NOT NULL, sha256 TEXT NOT NULL, path TEXT NOT NULL,
@@ -79,7 +102,7 @@ CREATE TABLE IF NOT EXISTS investigator_notes (
 CREATE TABLE IF NOT EXISTS mock_payments (
   receipt_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, batch_id TEXT NOT NULL, line_no INTEGER NOT NULL, vendor_id TEXT NOT NULL,
   amount_paise INTEGER NOT NULL, bank_account TEXT NOT NULL, ifsc TEXT NOT NULL, approval_id TEXT NOT NULL, created_at TEXT NOT NULL,
-  invoice_no TEXT, invoice_key TEXT, voided_at TEXT,
+  invoice_no TEXT, invoice_key TEXT, voided_at TEXT, practice INTEGER NOT NULL DEFAULT 0,
   UNIQUE (run_id, line_no)
 );
 CREATE TABLE IF NOT EXISTS payout_rail_records (
@@ -89,14 +112,22 @@ CREATE TABLE IF NOT EXISTS review_overrides (
   id TEXT PRIMARY KEY, run_id TEXT NOT NULL, line_no INTEGER NOT NULL, reason TEXT NOT NULL, by_name TEXT NOT NULL,
   created_at TEXT NOT NULL, revoked_at TEXT
 );
+CREATE TABLE IF NOT EXISTS bank_files (
+  run_id TEXT PRIMARY KEY, file_name TEXT NOT NULL, sha256 TEXT NOT NULL, line_count INTEGER NOT NULL, total_paise INTEGER NOT NULL,
+  content TEXT NOT NULL, by_name TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS settings_log (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, created_at TEXT NOT NULL, by_name TEXT NOT NULL, reason TEXT NOT NULL, changes_json TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS mock_verification_requests (
   id TEXT PRIMARY KEY, run_id TEXT NOT NULL, vendor_id TEXT NOT NULL, to_domain TEXT NOT NULL, message TEXT NOT NULL,
   approval_id TEXT NOT NULL, created_at TEXT NOT NULL
 );
 `;
 
-/** One live payment per vendor + normalised invoice, across every run. Voided (reset) payments do not count. */
-const PAYMENT_INDEX = `CREATE UNIQUE INDEX IF NOT EXISTS mock_payments_once ON mock_payments (vendor_id, invoice_key) WHERE voided_at IS NULL`;
+/** One real payment per vendor + normalised invoice, across every run. Practice and voided payments do not count. */
+const PAYMENT_INDEX = `CREATE UNIQUE INDEX IF NOT EXISTS mock_payments_once_real ON mock_payments (vendor_id, invoice_key) WHERE voided_at IS NULL AND practice = 0`;
 
 export interface PaymentInsert {
   receipt_id: string; run_id: string; batch_id: string; line_no: number; vendor_id: string; invoice_no: string;
@@ -131,7 +162,9 @@ export class Store {
     this.db.pragma('journal_mode = WAL');
     this.db.exec(SCHEMA);
     this.migratePayments();
+    this.migratePractice();
     this.migrateOverrides();
+    this.addColumns('runs', ['parent_run_id TEXT', 'settings_json TEXT', 'rerun_json TEXT']);
     this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS review_overrides_active_once ON review_overrides (run_id, line_no) WHERE revoked_at IS NULL');
     this.db.exec(PAYMENT_INDEX);
   }
@@ -156,6 +189,30 @@ export class Store {
     })();
   }
 
+  private addColumns(table: string, defs: string[]): void {
+    const have = new Set((this.db.pragma(`table_info(${table})`) as Array<{ name: string }>).map((c) => c.name));
+    for (const def of defs) if (!have.has(def.split(' ')[0]!)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${def}`);
+  }
+
+  /**
+   * Databases from before practice mode: sample runs become practice runs, so their payments stop
+   * blocking uploaded batches. The old index (which counted every payment) is replaced.
+   */
+  private migratePractice(): void {
+    const has = (table: string): boolean => (this.db.pragma(`table_info(${table})`) as Array<{ name: string }>).some((c) => c.name === 'practice');
+    this.db.transaction(() => {
+      if (!has('runs')) {
+        this.db.exec('ALTER TABLE runs ADD COLUMN practice INTEGER NOT NULL DEFAULT 0');
+        this.db.exec("UPDATE runs SET practice = 1 WHERE input_name LIKE 'sample:%'");
+      }
+      if (!has('mock_payments')) {
+        this.db.exec('ALTER TABLE mock_payments ADD COLUMN practice INTEGER NOT NULL DEFAULT 0');
+        this.db.exec('UPDATE mock_payments SET practice = 1 WHERE run_id IN (SELECT id FROM runs WHERE practice = 1)');
+      }
+      this.db.exec('DROP INDEX IF EXISTS mock_payments_once');
+    })();
+  }
+
   /** Add named, revocable audit records to databases created by the earlier release-anyway schema. */
   private migrateOverrides(): void {
     const cols = (this.db.pragma('table_info(review_overrides)') as Array<{ name: string }>).map((c) => c.name);
@@ -176,9 +233,13 @@ export class Store {
   }
 
   // ---- runs ----
-  createRun(r: Pick<RunRow, 'id' | 'instruction' | 'input_name' | 'run_token' | 'model'>): void {
-    this.db.prepare(`INSERT INTO runs (id, created_at, status, instruction, input_name, run_token, model) VALUES (?, ?, 'running', ?, ?, ?, ?)`)
-      .run(r.id, now(), r.instruction, r.input_name, r.run_token, r.model);
+  createRun(r: Pick<RunRow, 'id' | 'instruction' | 'input_name' | 'run_token' | 'model'> & { practice?: boolean } & Partial<Pick<RunRow, 'parent_run_id' | 'settings_json' | 'rerun_json'>>): void {
+    this.db.prepare(`INSERT INTO runs (id, created_at, status, instruction, input_name, run_token, model, practice, parent_run_id, settings_json, rerun_json) VALUES (?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(r.id, now(), r.instruction, r.input_name, r.run_token, r.model, r.practice ? 1 : 0, r.parent_run_id ?? null, r.settings_json ?? null, r.rerun_json ?? null);
+  }
+  /** The run made by fixing and re-running this one, if any. */
+  childRun(runId: string): RunRow | undefined {
+    return this.db.prepare('SELECT * FROM runs WHERE parent_run_id = ? ORDER BY created_at, rowid LIMIT 1').get(runId) as RunRow | undefined;
   }
   getRun(id: string): RunRow | undefined {
     return this.db.prepare('SELECT * FROM runs WHERE id = ?').get(id) as RunRow | undefined;
@@ -260,7 +321,7 @@ export class Store {
   // ---- review overrides ----
   addOverride(o: Pick<OverrideRow, 'id' | 'run_id' | 'line_no' | 'reason' | 'by_name'>): OverrideRow {
     const row: OverrideRow = { ...o, created_at: now(), revoked_at: null };
-    this.db.prepare('INSERT INTO review_overrides VALUES (?, ?, ?, ?, ?, ?, ?)').run(row.id, row.run_id, row.line_no, row.reason, row.by_name, row.created_at, null);
+    this.db.prepare('INSERT INTO review_overrides (id, run_id, line_no, reason, by_name, created_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, NULL)').run(row.id, row.run_id, row.line_no, row.reason, row.by_name, row.created_at);
     return row;
   }
   /** Every override of a run, oldest first, including undone ones (audit trail). */
@@ -277,31 +338,68 @@ export class Store {
 
   // ---- mock bank ----
   addPayment(p: PaymentInsert): void {
-    this.db.prepare(`INSERT INTO mock_payments (receipt_id, run_id, batch_id, line_no, vendor_id, amount_paise, bank_account, ifsc, approval_id, created_at, invoice_no, invoice_key)
-      VALUES (@receipt_id, @run_id, @batch_id, @line_no, @vendor_id, @amount_paise, @bank_account, @ifsc, @approval_id, @created_at, @invoice_no, @invoice_key)`)
+    // A practice run's payments are marked practice, so they sit outside the one-payment-per-invoice index.
+    this.db.prepare(`INSERT INTO mock_payments (receipt_id, run_id, batch_id, line_no, vendor_id, amount_paise, bank_account, ifsc, approval_id, created_at, invoice_no, invoice_key, practice)
+      VALUES (@receipt_id, @run_id, @batch_id, @line_no, @vendor_id, @amount_paise, @bank_account, @ifsc, @approval_id, @created_at, @invoice_no, @invoice_key,
+        COALESCE((SELECT practice FROM runs WHERE id = @run_id), 0))`)
       .run({ ...p, created_at: now(), invoice_key: normInvoice(p.invoice_no) });
   }
-  /** Invoices paid by every run except this one (reset payments excluded). */
+  /**
+   * Invoices really paid by every other run (practice and voided payments excluded). A practice run sees
+   * none: it always starts from a clean bank, however often the same sample is run.
+   */
   priorPayments(exceptRunId: string): PriorPayment[] {
-    const rows = this.db.prepare('SELECT run_id, batch_id, receipt_id, vendor_id, invoice_no, created_at FROM mock_payments WHERE run_id != ? AND invoice_key IS NOT NULL AND voided_at IS NULL ORDER BY created_at, rowid').all(exceptRunId) as Array<Omit<PriorPayment, 'paid_on'> & { created_at: string }>;
+    if (this.getRun(exceptRunId)?.practice) return [];
+    const rows = this.db.prepare('SELECT run_id, batch_id, receipt_id, vendor_id, invoice_no, amount_paise AS amount, created_at FROM mock_payments WHERE run_id != ? AND invoice_key IS NOT NULL AND voided_at IS NULL AND practice = 0 ORDER BY created_at, rowid').all(exceptRunId) as Array<Omit<PriorPayment, 'paid_on'> & { created_at: string }>;
     return rows.map(({ created_at, ...p }) => ({ ...p, paid_on: indiaDate(created_at) }));
   }
   /** Every payment ever made, reset ones included (reporting). */
   allPayments(): Array<{ run_id: string; batch_id: string; line_no: number; vendor_id: string; invoice_no: string | null; amount_paise: number }> {
     return this.db.prepare('SELECT run_id, batch_id, line_no, vendor_id, invoice_no, amount_paise FROM mock_payments ORDER BY created_at, rowid').all() as never;
   }
+  /** Real payments that block their invoice from being paid again. */
   livePaymentCount(): number {
-    return (this.db.prepare('SELECT COUNT(*) AS n FROM mock_payments WHERE voided_at IS NULL').get() as { n: number }).n;
+    return (this.db.prepare('SELECT COUNT(*) AS n FROM mock_payments WHERE voided_at IS NULL AND practice = 0').get() as { n: number }).n;
   }
-  /** Reset the mock bank: past payments stay on record but no longer block their invoices. Returns how many. */
+  /** Tests only (there is no reset in the app): past payments stay on record but no longer block. */
   voidPayments(): number {
     return this.db.prepare('UPDATE mock_payments SET voided_at = ? WHERE voided_at IS NULL').run(now()).changes;
+  }
+  /** A run's payments with the account each was paid to (for the bank file). */
+  paymentDetails(runId: string): Array<{ receipt_id: string; line_no: number; vendor_id: string; invoice_no: string | null; amount_paise: number; bank_account: string; ifsc: string; rail: string }> {
+    return this.db.prepare(`SELECT p.receipt_id, p.line_no, p.vendor_id, p.invoice_no, p.amount_paise, p.bank_account, p.ifsc, COALESCE(r.rail, 'mock') AS rail
+      FROM mock_payments p LEFT JOIN payout_rail_records r ON r.receipt_id = p.receipt_id WHERE p.run_id = ? ORDER BY p.line_no`).all(runId) as never;
   }
   payments(runId: string): Array<{ receipt_id: string; line_no: number; vendor_id: string; amount_paise: number; created_at: string; rail: string; status: string; rail_ref: string | null; utr: string | null; detail: string | null }> {
     return this.db.prepare(`SELECT p.receipt_id, p.line_no, p.vendor_id, p.amount_paise, p.created_at,
       COALESCE(r.rail, 'mock') AS rail, COALESCE(r.status, 'PAID') AS status, r.rail_ref, r.utr, r.detail
       FROM mock_payments p LEFT JOIN payout_rail_records r ON r.receipt_id = p.receipt_id WHERE p.run_id = ? ORDER BY p.line_no`).all(runId) as never;
   }
+  // ---- bank files ----
+  bankFile(runId: string): BankFileRow | undefined {
+    return this.db.prepare('SELECT * FROM bank_files WHERE run_id = ?').get(runId) as BankFileRow | undefined;
+  }
+  /** False if the run already has a bank file (there is only ever one). */
+  addBankFile(f: Omit<BankFileRow, 'created_at'>): boolean {
+    return this.db.prepare(`INSERT OR IGNORE INTO bank_files VALUES (@run_id, @file_name, @sha256, @line_count, @total_paise, @content, @by_name, @created_at)`)
+      .run({ ...f, created_at: now() }).changes === 1;
+  }
+
+  // ---- settings (rule settings, paying account), every change logged ----
+  getSetting<T>(key: string): T | null {
+    const row = this.db.prepare('SELECT value_json FROM app_settings WHERE key = ?').get(key) as { value_json: string } | undefined;
+    return row ? (JSON.parse(row.value_json) as T) : null;
+  }
+  setSetting(key: string, value: unknown, log: { by_name: string; reason: string; changes: string[] }): void {
+    this.db.transaction(() => {
+      this.db.prepare('INSERT INTO app_settings VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at').run(key, JSON.stringify(value), now());
+      this.db.prepare('INSERT INTO settings_log (key, created_at, by_name, reason, changes_json) VALUES (?, ?, ?, ?, ?)').run(key, now(), log.by_name, log.reason, JSON.stringify(log.changes));
+    })();
+  }
+  settingsLog(): SettingsLogRow[] {
+    return this.db.prepare('SELECT * FROM settings_log ORDER BY seq DESC').all() as SettingsLogRow[];
+  }
+
   verificationRequests(runId: string): Array<{ id: string; vendor_id: string; to_domain: string; message: string; created_at: string }> {
     return this.db.prepare('SELECT id, vendor_id, to_domain, message, created_at FROM mock_verification_requests WHERE run_id = ? ORDER BY created_at').all(runId) as never;
   }

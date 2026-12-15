@@ -8,12 +8,13 @@ import { formatInr } from '@/lib/format';
 import { OverrideNote } from './Override';
 import { CodeChip } from './Pills';
 import { RefLink } from './SourceSheet';
+import { Evidence } from './Evidence';
+import { useName } from '@/lib/name';
 
 /** When Release anyway can be used: only once the run has finished its own releases and emails. */
-export type ReleaseAnywayState = 'ready' | 'wait' | 'unavailable';
+export type ReleaseAnywayState = 'ready' | 'wait' | 'unavailable' | 'locked';
 
 type Line = Results['lines'][number];
-const NAME_KEY = 'prg.override.by';
 
 /** Lines the reviewer chose not to release (Cancel), remembered per run in this browser. */
 function useDismissed(runId: string): [Set<number>, (n: number) => void] {
@@ -41,9 +42,7 @@ function ReviewItem({ line, state, paid, override, onRelease, onUndo, onCancel, 
 }) {
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState('');
-  const [by, setBy] = useState(() => {
-    try { return localStorage.getItem(NAME_KEY) ?? ''; } catch { return ''; }
-  });
+  const [by, setBy] = useName();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const submit = async (): Promise<void> => {
@@ -51,7 +50,6 @@ function ReviewItem({ line, state, paid, override, onRelease, onUndo, onCancel, 
     setError('');
     try {
       await onRelease(line.line_no, reason.trim(), by.trim());
-      try { localStorage.setItem(NAME_KEY, by.trim()); } catch { /* storage unavailable */ }
       setAsking(false);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   };
@@ -68,10 +66,13 @@ function ReviewItem({ line, state, paid, override, onRelease, onUndo, onCancel, 
             {line.codes.map((c) => <CodeChip key={c} code={c} />)}
           </p>
           {line.hits.map((hit, i) => (
-            <p key={i} className="mt-1 text-sm text-muted-foreground">
-              <span className="font-medium text-foreground">{hit.code}</span> {hit.reason}{' '}
-              <span className="inline-flex flex-wrap gap-x-3">{hit.refs.map((r, j) => <RefLink key={j} r={r} onOpen={onOpen} />)}</span>
-            </p>
+            <div key={i} className="mt-1 max-w-[80ch]">
+              <p className="text-sm text-muted-foreground">
+                <span className="font-medium text-foreground">{hit.code}</span> {hit.reason}{' '}
+                <span className="inline-flex flex-wrap gap-x-3">{hit.refs.map((r, j) => <RefLink key={j} r={r} onOpen={onOpen} />)}</span>
+              </p>
+              {hit.evidence && <Evidence e={hit.evidence} tone={hit.outcome} />}
+            </div>
           ))}
         </div>
 
@@ -87,6 +88,7 @@ function ReviewItem({ line, state, paid, override, onRelease, onUndo, onCancel, 
             </div>
             {state === 'wait' && <p className="text-xs text-muted-foreground">Available once the other releases and emails are done</p>}
             {state === 'unavailable' && <p className="text-xs text-muted-foreground">Not available: this run did not finish</p>}
+            {state === 'locked' && <p className="text-xs text-muted-foreground">Not available: the bank file was generated and the run is locked</p>}
           </div>
         )}
       </div>

@@ -3,8 +3,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
-import { ValidationError, type Results } from '@prg/engine';
-import type { Store, RunRow } from '@prg/mcp';
+import { DEFAULT_SETTINGS, OPTIONAL_RULES, parseSettings, RULE_LABELS, SETTING_FIELDS, settingsChanges, ValidationError, type Results, type RuleSettings } from '@prg/engine';
+import type { BankFileRow, Store, RunRow } from '@prg/mcp';
 import type { TrueForgeClient } from '@prg/trueforge';
 import { ROOT, STANDARD_INSTRUCTION, type Config } from './config.ts';
 import type { BusEvent, RunManager } from './runner.ts';
@@ -12,6 +12,9 @@ import { auditFileName, buildAuditCsv } from './audit.ts';
 import { buildDashboard, flagHistory, type DashboardRun } from './dashboard.ts';
 import { vendorRisk, type VendorRisk } from './risk.ts';
 import { createRun, expandEmailsZip } from './runs.ts';
+import { buildBankFile, parsePayingAccount, payingAccount } from './bankfile.ts';
+import { HttpError } from './errors.ts';
+import { applyFixes, controlText, rerunOutcome, type FixRequest, type RerunRecord } from './rerun.ts';
 import { readCaseDir } from '../../../scripts/caseio.ts';
 
 const SAMPLES = join(ROOT, 'samples');
@@ -31,6 +34,29 @@ export interface AppDeps {
 }
 
 const MIN_REASON = 10;
+
+/** A typed name for the audit trail (the app has no sign-in). */
+function nameOf(v: unknown): string {
+  const s = typeof v === 'string' ? v.trim() : '';
+  if (!s || s.length > 80) throw new HttpError(400, 'Your name is required (up to 80 characters).');
+  return s;
+}
+
+function reasonOf(v: unknown): string {
+  const s = typeof v === 'string' ? v.trim() : '';
+  if (s.length < MIN_REASON || s.length > 1000) throw new HttpError(400, `Give a reason of ${MIN_REASON} to 1000 characters; it is kept in the change log.`);
+  return s;
+}
+
+/** A bank file without its content (the content is only sent as the download). */
+const bankFileMeta = (f: BankFileRow): Omit<BankFileRow, 'content'> => ({
+  run_id: f.run_id, file_name: f.file_name, sha256: f.sha256, line_count: f.line_count, total_paise: f.total_paise, by_name: f.by_name, created_at: f.created_at,
+});
+
+/** The rule settings new runs check with. */
+export function currentRules(store: Store): RuleSettings {
+  return parseSettings(store.getSetting('rules') ?? DEFAULT_SETTINGS).settings;
+}
 
 const publicRun = (r: RunRow, runner: RunManager) => {
   const { run_token: _token, summary_json, ...rest } = r;
@@ -57,9 +83,9 @@ export function createApp(d: AppDeps): express.Express {
   app.use(express.json({ limit: '2mb' }));
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 60 } });
 
-  const start = (res: Response, files: Record<string, string>, instruction: string, inputName: string): void => {
+  const start = (res: Response, files: Record<string, string>, instruction: string, inputName: string, practice: boolean): void => {
     try {
-      const id = createRun(d.store, d.cfg.dataDir, files, instruction.trim() || STANDARD_INSTRUCTION, inputName, d.cfg.model);
+      const id = createRun(d.store, d.cfg.dataDir, files, instruction.trim() || STANDARD_INSTRUCTION, inputName, d.cfg.model, practice, { settings: currentRules(d.store) });
       void d.runner.start(id);
       res.status(201).json({ id });
     } catch (err) {
@@ -85,7 +111,7 @@ export function createApp(d: AppDeps): express.Express {
   app.post('/api/runs/from-sample/:name', (req, res) => {
     const files = sampleFiles(req.params.name);
     if (!files) { res.status(404).json({ error: 'unknown sample' }); return; }
-    start(res, files, String((req.body as { instruction?: string } | undefined)?.instruction ?? ''), `sample: ${req.params.name}`);
+    start(res, files, String((req.body as { instruction?: string } | undefined)?.instruction ?? ''), `sample: ${req.params.name}`, true);
   });
 
   app.post('/api/runs', upload.any(), (req, res) => {
@@ -95,8 +121,8 @@ export function createApp(d: AppDeps): express.Express {
       else if (f.fieldname === 'emails' && f.originalname.toLowerCase().endsWith('.zip')) Object.assign(files, expandEmailsZip(new Uint8Array(f.buffer)));
       else if (f.fieldname === 'emails' && f.originalname.toLowerCase().endsWith('.txt')) files[`emails/${f.originalname.split(/[\\/]/).pop()}`] = f.buffer.toString('utf8');
     }
-    const body = req.body as { instruction?: string; input_name?: string };
-    start(res, files, String(body.instruction ?? ''), String(body.input_name || 'upload'));
+    const body = req.body as { instruction?: string; input_name?: string; practice?: string };
+    start(res, files, String(body.instruction ?? ''), String(body.input_name || 'upload'), body.practice === 'true' || String(body.input_name ?? '').startsWith('sample:'));
   });
 
   app.get('/api/runs', (_req, res) => {
@@ -109,7 +135,7 @@ export function createApp(d: AppDeps): express.Express {
 
   const runsWithResults = (): DashboardRun[] => d.store.listRuns().flatMap((r) => {
     const results = d.store.latestResults<Results>(r.id);
-    return results ? [{ id: r.id, created_at: r.created_at, results }] : [];
+    return results ? [{ id: r.id, created_at: r.created_at, results, practice: Boolean(r.practice) }] : [];
   });
 
   /** Risk for this run's vendors from other batches dated on or before it. */
@@ -122,22 +148,18 @@ export function createApp(d: AppDeps): express.Express {
     res.json(buildDashboard(runsWithResults(), d.store.allPayments()));
   });
 
-  app.get('/api/bank', (_req, res) => { res.json({ live_payments: d.store.livePaymentCount() }); });
-  // JSON body required, so another website cannot trigger this with a plain form post.
-  app.post('/api/bank/reset', (req, res) => {
-    if ((req.body as { confirm?: unknown } | undefined)?.confirm !== true) { res.status(400).json({ error: 'confirm must be true' }); return; }
-    if (d.store.listRuns().some((r) => ['running', 'waiting_approval', 'waiting_input'].includes(r.status))) {
-      res.status(409).json({ error: 'A run is still in progress. Finish or cancel it before resetting the mock bank.' });
-      return;
-    }
-    res.json({ cleared: d.store.voidPayments() });
-  });
 
   app.get('/api/runs/:id', (req, res) => {
     const r = d.store.getRun(req.params.id);
     if (!r) { res.status(404).json({ error: 'run not found' }); return; }
     const results = d.store.latestResults<Results>(r.id);
+    const rerun = r.rerun_json ? JSON.parse(r.rerun_json) as RerunRecord : null;
+    const parent = r.parent_run_id ? d.store.latestResults<Results>(r.parent_run_id) : undefined;
+    const bankFile = d.store.bankFile(r.id);
     res.json({
+      rerun: rerun && { ...rerun, from_batch_id: parent?.batch_id ?? null, outcome: parent ? rerunOutcome(parent, results ?? null, rerun) : null },
+      child_run_id: d.store.childRun(r.id)?.id ?? null,
+      bank_file: bankFile ? bankFileMeta(bankFile) : null,
       vendor_risk: results ? riskFor(results) : {},
       run: publicRun(r, d.runner),
       live: d.runner.isLive(r.id),
@@ -155,7 +177,9 @@ export function createApp(d: AppDeps): express.Express {
     const r = d.store.getRun(req.params.id);
     const results = r && d.store.latestResults<Results>(r.id);
     if (!r || !results) { res.status(404).json({ error: r ? 'This run has no check results to export yet.' : 'run not found' }); return; }
+    const rerun = r.rerun_json ? JSON.parse(r.rerun_json) as RerunRecord : null;
     const csv = buildAuditCsv({
+      fixes: rerun?.fixes.map((f) => ({ line_no: f.line_no, text: f.text, by_name: rerun.by_name })), bank_file: d.store.bankFile(r.id),
       run: r, results, notes: d.store.notes(r.id), payments: d.store.payments(r.id), risk: riskFor(results), overrides: [...d.store.activeOverrides(r.id).values()],
       approvals: d.store.approvals(r.id).map((a) => ({ id: a.id, tool: a.tool, args: JSON.parse(a.args_json) as unknown, status: a.status, decided_at: a.decided_at })),
     });
@@ -201,6 +225,86 @@ export function createApp(d: AppDeps): express.Express {
     res.json({ ok: true });
   });
 
+  // ---- Fix and re-run: corrected copies of the files run again as a new run linked to this one ----
+  app.post('/api/runs/:id/rerun', (req, res) => {
+    const run = d.store.getRun(req.params.id);
+    if (!run) throw new HttpError(404, 'run not found');
+    if (d.runner.isLive(run.id) || !['completed', 'failed', 'cancelled'].includes(run.status)) throw new HttpError(409, 'Wait for the run to finish before fixing and re-running it.');
+    const child = d.store.childRun(run.id);
+    if (child) throw new HttpError(409, 'This run was already fixed and re-run. Continue from the new run.');
+    const results = d.store.latestResults<Results>(run.id);
+    if (!results) throw new HttpError(409, 'This run has no check results to fix.');
+    const body = (req.body ?? {}) as { fixes?: FixRequest[]; by?: unknown };
+    const by = nameOf(body.by);
+    const files = Object.fromEntries(d.store.files(run.id).map((f) => [f.filename, readFileSync(f.path, 'utf8')]));
+    const { files: fixed, record } = applyFixes(run.id, files, results, d.store.payments(run.id).map((p) => p.line_no), body.fixes ?? [], by);
+    const inputName = run.input_name.replace(/ · fixed( \d+)?$/, '');
+    const round = (run.input_name.match(/ · fixed (\d+)$/)?.[1] ?? (run.input_name.endsWith(' · fixed') ? '1' : '0'));
+    const id = createRun(d.store, d.cfg.dataDir, fixed, run.instruction, `${inputName} · fixed${Number(round) ? ` ${Number(round) + 1}` : ''}`, d.cfg.model, Boolean(run.practice),
+      { settings: currentRules(d.store), parent_run_id: run.id, rerun: record });
+    d.runner.record(run.id, 'prg.rerun', { child_run_id: id, by_name: by, fixes: record.fixes.map((f) => `line ${f.line_no}: ${f.text}`), control_total: controlText(record.control_total) });
+    void d.runner.start(id);
+    res.status(201).json({ id });
+  });
+
+  // ---- Bank file: generated once from the released lines; the run is then locked ----
+  app.post('/api/runs/:id/bank-file', (req, res) => {
+    const run = d.store.getRun(req.params.id);
+    if (!run) throw new HttpError(404, 'run not found');
+    const existing = d.store.bankFile(run.id);
+    if (existing) { res.json({ bank_file: bankFileMeta(existing) }); return; }
+    if (d.runner.isLive(run.id) || run.status !== 'completed') throw new HttpError(409, 'The bank file can be generated once the run has completed.');
+    const by = nameOf((req.body as { by?: unknown } | undefined)?.by);
+    const results = d.store.latestResults<Results>(run.id);
+    const paid = d.store.paymentDetails(run.id);
+    if (!results || !paid.length) throw new HttpError(409, 'Nothing was released in this run, so there is no bank file.');
+    if (paid.some((p) => p.rail !== 'mock')) throw new HttpError(409, 'These payments went out through the Cashfree sandbox already; there is no file to upload.');
+    const byNo = new Map(results.lines.map((l) => [l.line_no, l]));
+    const file = buildBankFile({
+      batch_id: results.batch_id, payment_date: results.payment_date, practice: Boolean(run.practice), account: payingAccount(d.store),
+      lines: paid.map((p) => ({ line_no: p.line_no, vendor_name: byNo.get(p.line_no)?.vendor_name || p.vendor_id, account: p.bank_account, ifsc: p.ifsc, amount_paise: p.amount_paise, receipt_id: p.receipt_id, invoice_no: p.invoice_no ?? '' })),
+    });
+    d.store.addBankFile({ run_id: run.id, ...file, by_name: by });
+    d.runner.record(run.id, 'prg.bank_file', { file_name: file.file_name, sha256: file.sha256, line_count: file.line_count, total_paise: file.total_paise, by_name: by });
+    res.status(201).json({ bank_file: bankFileMeta(d.store.bankFile(run.id)!) });
+  });
+  app.get('/api/runs/:id/bank-file', (req, res) => {
+    const f = d.store.bankFile(req.params.id);
+    if (!f) throw new HttpError(404, 'No bank file has been generated for this run.');
+    res.type('text/csv; charset=utf-8').attachment(f.file_name).send(f.content);
+  });
+
+  // ---- Settings: rule thresholds and the paying account; every change needs a name and a reason ----
+  const settingsView = () => ({
+    rules: currentRules(d.store), defaults: DEFAULT_SETTINGS, fields: SETTING_FIELDS, optional: OPTIONAL_RULES, labels: RULE_LABELS,
+    paying_account: payingAccount(d.store),
+    log: d.store.settingsLog().map((l) => ({ seq: l.seq, key: l.key, created_at: l.created_at, by_name: l.by_name, reason: l.reason, changes: JSON.parse(l.changes_json) as string[] })),
+  });
+  app.get('/api/settings', (_req, res) => { res.json(settingsView()); });
+  app.put('/api/settings/rules', (req, res) => {
+    const body = (req.body ?? {}) as { rules?: unknown; reason?: unknown; by?: unknown };
+    const { settings, problems } = parseSettings(body.rules);
+    if (problems.length) throw new HttpError(400, problems.join(' '));
+    const changes = settingsChanges(currentRules(d.store), settings);
+    if (!changes.length) throw new HttpError(400, 'Nothing changed.');
+    d.store.setSetting('rules', settings, { by_name: nameOf(body.by), reason: reasonOf(body.reason), changes });
+    res.json(settingsView());
+  });
+  app.put('/api/settings/paying-account', (req, res) => {
+    const body = (req.body ?? {}) as { account?: unknown; reason?: unknown; by?: unknown };
+    const next = parsePayingAccount(body.account);
+    const was = payingAccount(d.store);
+    const mask = (a: string): string => `••••${a.slice(-4)}`;
+    const changes = [
+      ...(was.name !== next.name ? [`Account name: ${was.name} → ${next.name}`] : []),
+      ...(was.account !== next.account ? [`Account number: ${mask(was.account)} → ${mask(next.account)}`] : []),
+      ...(was.ifsc !== next.ifsc ? [`IFSC: ${was.ifsc} → ${next.ifsc}`] : []),
+    ];
+    if (!changes.length) throw new HttpError(400, 'Nothing changed.');
+    d.store.setSetting('paying_account', next, { by_name: nameOf(body.by), reason: reasonOf(body.reason), changes });
+    res.json(settingsView());
+  });
+
   app.post('/api/runs/:id/release-reviewed', (req, res) => {
     const { line_nos, reason, by } = (req.body ?? {}) as { line_nos?: unknown; reason?: unknown; by?: unknown };
     if (!Array.isArray(line_nos) || !line_nos.every((n) => Number.isSafeInteger(n))) { res.status(400).json({ error: 'line_nos must be a list of line numbers' }); return; }
@@ -217,6 +321,7 @@ export function createApp(d: AppDeps): express.Express {
     if (run.status !== 'completed' || d.runner.isLive(run.id)) { res.status(409).json({ error: 'Overrides can only be undone after the run has completed.' }); return; }
     const lineNo = Number(req.params.lineNo);
     if (!Number.isSafeInteger(lineNo)) { res.status(400).json({ error: 'lineNo must be a line number.' }); return; }
+    if (d.store.bankFile(run.id)) { res.status(409).json({ error: 'The bank file for this run has been generated, so the run is locked.' }); return; }
     if (d.store.payments(run.id).some((p) => p.line_no === lineNo)) { res.status(409).json({ error: `Line ${lineNo} is already paid, so its override cannot be undone.` }); return; }
     if (!d.store.revokeOverride(run.id, lineNo)) { res.status(404).json({ error: `Line ${lineNo} has no active override.` }); return; }
     res.json({ ok: true });
@@ -235,7 +340,7 @@ export function createApp(d: AppDeps): express.Express {
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     void _next;
-    res.status(409).json({ error: err instanceof Error ? err.message : String(err) });
+    res.status(err instanceof HttpError ? err.status : 409).json({ error: err instanceof Error ? err.message : String(err) });
   });
   return app;
 }

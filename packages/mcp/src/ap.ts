@@ -1,7 +1,7 @@
 /** ap-mcp: load, check, read emails, check domains, validate drafts, record investigator notes. */
 import { z } from 'zod';
 import {
-  formatInr, formatIssue, levenshtein, maskAccountsInText, runChecks, THRESHOLDS, validateDraft, ValidationError,
+  formatInr, formatIssue, levenshtein, maskAccountsInText, runChecks, validateDraft, ValidationError,
   vendorEmails, type Results, type SourceRef,
 } from '@prg/engine';
 import { fail, text, type McpEndpointDef, type McpToolDef } from './http.ts';
@@ -71,7 +71,7 @@ export function apEndpoint(rc: RunContext): McpEndpointDef {
         const run = rc.run(ctx);
         const { id, ds } = rc.load(run.id);
         if (a.dataset_id !== id) return fail(`Unknown dataset_id ${String(a.dataset_id)}; this run's dataset is ${id}.`);
-        const results = runChecks(ds, rc.store.priorPayments(run.id));
+        const results = runChecks(ds, rc.store.priorPayments(run.id), rc.settings(run));
         rc.store.saveResults(run.id, results);
         return text(resultsView(results, id));
       }),
@@ -87,7 +87,7 @@ export function apEndpoint(rc: RunContext): McpEndpointDef {
         const vid = String(a.vendor_id);
         const v = ds.vendors.find((x) => x.vendor_id === vid);
         const lines = ds.batch.filter((l) => l.vendor_id === vid);
-        const emails = vendorEmails(ds, vid).map(({ email: e, distance }) => ({
+        const emails = vendorEmails(ds, vid, rc.settings(run).r9MaxDistance).map(({ email: e, distance }) => ({
           file: e.file, from: e.from, from_domain: e.from_domain, date: e.date, subject: e.subject, body: maskAccountsInText(e.body.slice(0, 4000)),
           master_email_domain: v?.email_domain ?? null, domain_edit_distance: distance,
         }));
@@ -104,7 +104,7 @@ export function apEndpoint(rc: RunContext): McpEndpointDef {
         const v = rc.load(run.id).ds.vendors.find((x) => x.vendor_id === a.vendor_id);
         if (!v) return fail(`Vendor ${String(a.vendor_id)} is not in the vendor master.`);
         const d = levenshtein(String(a.from_domain).toLowerCase().trim(), v.email_domain);
-        return text({ vendor_id: v.vendor_id, master_email_domain: v.email_domain, from_domain: a.from_domain, edit_distance: d, verdict: d === 0 ? 'exact' : d <= THRESHOLDS.r9MaxDistance ? 'lookalike' : 'unrelated' });
+        return text({ vendor_id: v.vendor_id, master_email_domain: v.email_domain, from_domain: a.from_domain, edit_distance: d, verdict: d === 0 ? 'exact' : d <= rc.settings(run).r9MaxDistance ? 'lookalike' : 'unrelated' });
       }),
     },
     {

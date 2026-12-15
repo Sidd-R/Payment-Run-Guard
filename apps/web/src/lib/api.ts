@@ -1,4 +1,4 @@
-import type { Bucket, Results, RuleCode } from '@prg/engine';
+import type { Bucket, Results, RuleCode, RuleSettings } from '@prg/engine';
 
 export type RunStatus = 'running' | 'waiting_approval' | 'waiting_input' | 'completed' | 'failed' | 'cancelled';
 
@@ -18,6 +18,8 @@ export interface Run {
   cost_usd: number;
   summary: { text: string; validated?: boolean } | null;
   error: string | null;
+  /** 1 for a practice run (samples): pretend payments that never block another run. */
+  practice: number;
 }
 
 export interface RunListItem extends Run {
@@ -43,7 +45,43 @@ export interface VendorRisk { vendor_id: string; name: string; score: number; le
 /** A person cleared a REVIEW line with a reason. revoked_at is set once undone. */
 export interface OverrideRow { id: string; run_id: string; line_no: number; reason: string; by_name: string; created_at: string; revoked_at: string | null }
 
+export type FixAction = 'remove' | 'use_master_bank' | 'correct_gstin' | 'record_callback';
+/** A fix staged on a held line, sent when the batch is re-run. */
+export interface FixRequest { line_no: number; action: FixAction; value?: string; note?: string }
+
+/** What was fixed before this run, and how it turned out against the run it fixed. */
+export interface Rerun {
+  from_run_id: string;
+  from_batch_id: string | null;
+  by_name: string;
+  created_at: string;
+  fixes: Array<{ line_no: number; action: FixAction; text: string; note?: string }>;
+  left_out_paid: number[];
+  control_total: { from: number; to: number };
+  outcome: { cleared: number[]; still_held: number[]; removed: number[]; new_holds: number[] } | null;
+}
+
+export interface BankFile { run_id: string; file_name: string; sha256: string; line_count: number; total_paise: number; by_name: string; created_at: string }
+
+export interface PayingAccount { name: string; account: string; ifsc: string }
+export interface SettingField { key: Exclude<keyof RuleSettings, 'off'>; rule: RuleCode | 'score'; label: string; unit: string; min: number; max: number; step: number }
+export interface Settings {
+  rules: RuleSettings;
+  defaults: RuleSettings;
+  fields: SettingField[];
+  optional: RuleCode[];
+  labels: Record<RuleCode, string>;
+  paying_account: PayingAccount;
+  log: Array<{ seq: number; key: string; created_at: string; by_name: string; reason: string; changes: string[] }>;
+}
+
 export interface RunDetail {
+  /** Set when this run is a fix-and-re-run of another. */
+  rerun: Rerun | null;
+  /** The run that fixed and re-ran this one. */
+  child_run_id: string | null;
+  /** Once generated, the run is locked. */
+  bank_file: BankFile | null;
   /** Risk per vendor in this run, from other batches. */
   vendor_risk: Record<string, VendorRisk>;
   run: Run;
@@ -59,7 +97,7 @@ export interface RunDetail {
 }
 
 export interface Dashboard {
-  batches: Array<{ batch_id: string; payment_date: string; runs: number; latest_run_id: string; stopped: boolean; released: Bucket; held: Bucket; review: Bucket; awaiting: Bucket; unusual: number }>;
+  batches: Array<{ batch_id: string; payment_date: string; runs: number; latest_run_id: string; stopped: boolean; practice: boolean; released: Bucket; held: Bucket; review: Bucket; awaiting: Bucket; unusual: number }>;
   runs: number;
   stopped: number;
   totals: { released: Bucket; held: Bucket; review: Bucket; awaiting: Bucket };
@@ -98,8 +136,6 @@ export const api = {
   sampleFiles: (name: string) => call<{ files: Record<string, string> }>(`/api/samples/${name}/files`),
   runs: () => call<{ runs: RunListItem[] }>('/api/runs'),
   dashboard: () => call<Dashboard>('/api/dashboard'),
-  bank: () => call<{ live_payments: number }>('/api/bank'),
-  resetBank: () => call<{ cleared: number }>('/api/bank/reset', json({ confirm: true })),
   auditCsvUrl: (id: string): string => `/api/runs/${id}/audit.csv`,
   run: (id: string) => call<RunDetail>(`/api/runs/${id}`),
   file: async (id: string, name: string): Promise<string> => {
@@ -112,5 +148,11 @@ export const api = {
   answer: (id: string, callId: string, answer: string, threadId: string) => call(`/api/runs/${id}/questions/${callId}`, json({ answer, thread_id: threadId })),
   releaseReviewed: (id: string, lineNos: number[], reason: string, by: string) => call(`/api/runs/${id}/release-reviewed`, json({ line_nos: lineNos, reason, by })),
   cancel: (id: string) => call(`/api/runs/${id}/cancel`, { method: 'POST' }),
+  rerun: (id: string, fixes: FixRequest[], by: string) => call<{ id: string }>(`/api/runs/${id}/rerun`, json({ fixes, by })),
+  makeBankFile: (id: string, by: string) => call<{ bank_file: BankFile }>(`/api/runs/${id}/bank-file`, json({ by })),
+  bankFileUrl: (id: string): string => `/api/runs/${id}/bank-file`,
+  settings: () => call<Settings>('/api/settings'),
+  saveRules: (rules: RuleSettings, reason: string, by: string) => call<Settings>('/api/settings/rules', { ...json({ rules, reason, by }), method: 'PUT' }),
+  savePayingAccount: (account: PayingAccount, reason: string, by: string) => call<Settings>('/api/settings/paying-account', { ...json({ account, reason, by }), method: 'PUT' }),
   undoOverride: (id: string, lineNo: number) => call(`/api/runs/${id}/overrides/${lineNo}`, { method: 'DELETE' }),
 };

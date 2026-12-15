@@ -3,8 +3,7 @@ import { Link } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import type { Bucket } from '@prg/engine';
 import { Figure } from '@/components/Figure';
-import { ResetBankButton, useMockBank } from '@/components/MockBank';
-import { CodeChip } from '@/components/Pills';
+import { CodeChip, PracticeTag } from '@/components/Pills';
 import { RiskReason, RiskTag } from '@/components/RiskTag';
 import { api, type Dashboard } from '@/lib/api';
 import { formatInr } from '@/lib/format';
@@ -86,6 +85,7 @@ function Batches({ rows }: { rows: Dashboard['batches'] }) {
               <tr key={b.batch_id} className="border-b align-top last:border-0">
                 <td className="px-4 py-3 whitespace-nowrap">
                   <Link to={`/runs/${b.latest_run_id}`} className="rounded font-medium text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">{b.batch_id}</Link>
+                  {b.practice && <PracticeTag className="ml-2" />}
                   <span className="num block text-xs text-muted-foreground">Pays on {b.payment_date}{b.stopped && ' · stopped (C1)'}</span>
                 </td>
                 <td className="num px-4 py-3 text-right">{b.runs}</td>
@@ -106,7 +106,6 @@ function Batches({ rows }: { rows: Dashboard['batches'] }) {
 export function DashboardPage() {
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState('');
-  const bank = useMockBank();
   useEffect(() => {
     const load = () => api.dashboard().then((d) => { setData(d); setError(''); }).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
     void load();
@@ -144,14 +143,6 @@ export function DashboardPage() {
           <Batches rows={data.batches} />
         </>
       )}
-      <section aria-labelledby="bank-title" className="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-5">
-        <div>
-          <h2 id="bank-title" className="font-semibold">Mock bank</h2>
-          <p className="mt-1 max-w-[70ch] text-sm text-muted-foreground">{bank.count === 0 ? 'No payments on record, so nothing is blocked as a repeat.' : `${bank.count} payment${bank.count === 1 ? '' : 's'} on record. The same vendor and invoice cannot be paid again (R10). Reset to run a demo batch again; the totals above stay.`}</p>
-          {bank.error && <p role="alert" className="mt-1 text-sm text-hold">{bank.error}</p>}
-        </div>
-        {bank.count > 0 && <ResetBankButton onReset={bank.reset} />}
-      </section>
     </main>
   );
 }

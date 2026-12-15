@@ -7,7 +7,7 @@
 import { normInvoice, RULE_LABELS, type Bucket, type Results, type RuleCode } from '@prg/engine';
 import { vendorRisk, type Flag, type VendorRisk } from './risk.ts';
 
-export interface DashboardRun { id: string; created_at: string; results: Results }
+export interface DashboardRun { id: string; created_at: string; results: Results; practice?: boolean }
 export interface DashboardPayment { run_id: string; batch_id: string; line_no: number; vendor_id: string; invoice_no: string | null; amount_paise: number }
 
 export interface DashboardBatch {
@@ -16,6 +16,8 @@ export interface DashboardBatch {
   runs: number;
   latest_run_id: string;
   stopped: boolean;
+  /** The latest run of this batch was a practice run (a sample): its payments were pretend. */
+  practice: boolean;
   released: Bucket;
   held: Bucket;
   review: Bucket;
@@ -64,7 +66,7 @@ function summarise(runs: DashboardRun[], payments: DashboardPayment[]): { dashbo
       released.set(p.invoice_no === null ? `${p.run_id}#${p.line_no}` : `${p.vendor_id}|${normInvoice(p.invoice_no)}`, p.amount_paise);
     }
     const b: DashboardBatch = {
-      batch_id, payment_date: results.payment_date, runs: group.length, latest_run_id: latest.id, stopped: results.stop !== null,
+      batch_id, payment_date: results.payment_date, runs: group.length, latest_run_id: latest.id, stopped: results.stop !== null, practice: Boolean(latest.practice),
       released: { count: released.size, amount: [...released.values()].reduce((s, a) => s + a, 0) },
       held: bucket(), review: bucket(), awaiting: bucket(), unusual: results.lines.filter((l) => l.anomaly?.unusual).length,
     };

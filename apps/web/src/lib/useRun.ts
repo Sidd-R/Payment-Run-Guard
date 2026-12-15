@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type BusEvent, type RunDetail } from './api';
 
-const REFETCH_ON = new Set(['prg.results', 'prg.notes', 'prg.receipts', 'prg.status', 'prg.approval', 'prg.approval_decided', 'prg.session', 'prg.usage', 'prg.override']);
+const REFETCH_ON = new Set(['prg.results', 'prg.notes', 'prg.receipts', 'prg.status', 'prg.approval', 'prg.approval_decided', 'prg.session', 'prg.usage', 'prg.override', 'prg.rerun', 'prg.bank_file']);
 
 /** Run detail + its event stream. SSE events are batched and flushed every 50 ms so fast streams don't jank. */
 export function useRun(id: string): { detail: RunDetail | null; events: BusEvent[]; error: string; refresh: () => void } {

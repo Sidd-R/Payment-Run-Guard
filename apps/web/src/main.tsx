@@ -6,6 +6,7 @@ import { Home } from './pages/Home';
 import { DashboardPage } from './pages/Dashboard';
 import { ReportPage } from './pages/Report';
 import { RunPage } from './pages/Run';
+import { SettingsPage } from './pages/Settings';
 import { HealthDot } from './components/HealthDot';
 import { cn } from './lib/utils';
 
@@ -25,6 +26,7 @@ function Shell() {
             <nav aria-label="Main" className="flex gap-1">
               <NavLink to="/" end className={navClass}>Runs</NavLink>
               <NavLink to="/dashboard" className={navClass}>Dashboard</NavLink>
+              <NavLink to="/settings" className={navClass}>Settings</NavLink>
             </nav>
           </div>
           <HealthDot />
@@ -35,6 +37,7 @@ function Shell() {
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/runs/:id" element={<RunPage />} />
         <Route path="/runs/:id/report" element={<ReportPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
       </Routes>
     </div>
   );

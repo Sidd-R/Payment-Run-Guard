@@ -1,4 +1,5 @@
 /** Shared engine types. Amounts are integer paise; dates are YYYY-MM-DD strings. */
+import type { RuleSettings } from './settings.ts';
 
 /** Where a figure came from. `row` is the spreadsheet row (header = row 1). */
 export interface SourceRef {
@@ -72,11 +73,27 @@ export interface Dataset {
 export type RuleCode = 'C1' | 'R1' | 'R2' | 'R3' | 'R4' | 'R5' | 'R6' | 'R7' | 'R8' | 'R9' | 'R10';
 export type Outcome = 'STOP' | 'HOLD' | 'REVIEW' | 'RELEASE';
 
+/**
+ * Side-by-side proof for a reviewer: this line next to what it was matched with (or, with one
+ * column, the facts the rule used). Account numbers are masked.
+ */
+export interface Evidence {
+  columns: [string] | [string, string];
+  rows: Array<{
+    label: string;
+    values: [string] | [string, string];
+    /** How the two values compare; same-normalised: equal once case, spaces and punctuation are ignored. */
+    match?: 'same' | 'same-normalised' | 'differs';
+  }>;
+}
+
 export interface Hit {
   code: RuleCode;
   outcome: 'HOLD' | 'REVIEW';
   reason: string;
   refs: SourceRef[];
+  /** Missing on results saved before evidence existed, and for R8 and R9 (they have their own charts). */
+  evidence?: Evidence;
   /** R10 only: the earlier run that paid this invoice. */
   earlier_run_id?: string;
   /** R9 only: the two domains, for a side-by-side view. */
@@ -102,6 +119,8 @@ export interface PriorPayment {
   vendor_id: string;
   invoice_no: string;
   paid_on: string;
+  /** Paise; missing on payments recorded by older versions. */
+  amount?: number;
 }
 
 export interface AnomalySignal {
@@ -163,4 +182,6 @@ export interface Results {
   headline: { release: Bucket; hold: Bucket; review: Bucket };
   /** Notes about the whole run that do not change any outcome (e.g. R9 not checked because no emails were given). */
   run_notes: string[];
+  /** The rule settings the checks ran with (missing on results saved before settings existed: the defaults). */
+  settings?: RuleSettings;
 }

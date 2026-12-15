@@ -24,8 +24,7 @@ let tokens = 0;
 for (const name of names) {
   const dir = join(casesDir, name);
   const expected = JSON.parse(readFileSync(join(dir, 'expected.json'), 'utf8')) as Expected;
-  const runId = createRun(store, config.dataDir, readCaseDir(dir), STANDARD_INSTRUCTION, `eval:${name}`, config.model);
-  store.voidPayments(); // the cases reuse invoice numbers; each one starts with an empty mock bank
+  const runId = createRun(store, config.dataDir, readCaseDir(dir), STANDARD_INSTRUCTION, `eval:${name}`, config.model, true); // practice: the cases reuse invoice numbers, and each starts from a clean bank
   const started = Date.now();
   await runner.start(runId);
   const run = store.getRun(runId)!;

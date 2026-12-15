@@ -61,7 +61,7 @@ Quick edit recipes:
 | R8 | Vendor has **≥ 3** history rows and amount is **strictly greater** than 3 × their median amount (median of an even count = average of the middle two). Exactly 3 × is not flagged. | REVIEW |
 | R9 | An email names the vendor (id, name, or one of its batch invoice numbers) and its `From:` domain is **1 or 2** edits (Levenshtein) from the master `email_domain`. Same domain or ≥ 3 edits away: no R9. | HOLD |
 
-**R10, across runs (not visible in the files).** If this app already released the same vendor + normalised invoice in an earlier run, the line is **HOLD R10**. For a hand-built case, start from an empty mock bank (Dashboard → Reset mock bank) and R10 never applies.
+**R10, across runs (not visible in the files).** If this app already released the same vendor + normalised invoice in an earlier run, the line is **HOLD R10**. For a hand-built case, tick **Practice run** when uploading and R10 never applies (samples always run as practice).
 
 **Step 3, outcome.** Any HOLD code → HOLD. Otherwise any REVIEW code → REVIEW. No codes → RELEASE.
 
