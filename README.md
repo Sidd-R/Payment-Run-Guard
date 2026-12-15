@@ -21,7 +21,7 @@ Upload four files: `payment_batch.csv` (the lines to pay), `batch_control.json` 
 
 - **Build a new case:** [`docs/RUBRIC.md`](docs/RUBRIC.md) covers the input format, a step-by-step recipe, how to work out the answer by hand, what counts as correct, and 10 hard-case types.
 - **Test set:** 15 cases in [`tests/cases/`](tests/cases), one folder each with its inputs and expected answer (`expected.json`). They cover every rule, its boundaries, a ₹1 stop and combined hard cases. One command runs them all and prints the score: `npm run eval` (rules engine) or `npm run eval:agent` (full agent through TrueForge).
-- **Run your case:** open http://127.0.0.1:8795, upload the four files (and any emails), tick **Practice run** if you want to run it more than once, keep the prefilled instruction, press **Start run**, then approve or reject in the approval card.
+- **Run your case:** open http://127.0.0.1:8795, upload the four files and 2–3 emails (optional, but recommended; see the rubric), tick **Practice run** if you want to run it more than once, keep the prefilled instruction, press **Start run**, then approve or reject in the approval card.
 
 ## Setup (clean clone, Node 22.14+)
 
