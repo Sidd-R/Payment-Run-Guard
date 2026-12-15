@@ -13,6 +13,7 @@ export function ApprovalCard({ approval, results, onDecide }: { approval: Approv
   const lineNos = release ? ((approval.args.line_nos as number[] | undefined) ?? []) : [];
   const lines = lineNos.map((n) => results?.lines.find((l) => l.line_no === n));
   const total = lines.reduce((s, l) => s + (l?.amount ?? 0), 0);
+  const unusual = lines.filter((l) => l?.anomaly?.unusual);
   const blocked = lines.filter((l) => !l || l.outcome !== 'RELEASE');
 
   return (
@@ -39,7 +40,7 @@ export function ApprovalCard({ approval, results, onDecide }: { approval: Approv
                 return (
                   <tr key={n} className="border-t">
                     <td className="px-3 py-1.5">{n}</td>
-                    <td className="px-3 py-1.5">{l?.vendor_name ?? '?'}</td>
+                    <td className="px-3 py-1.5">{l?.vendor_name ?? '?'}{l?.anomaly?.unusual && <span className="mt-0.5 block w-fit rounded bg-review-bg px-1.5 py-px text-xs font-medium whitespace-nowrap text-review">Unusual</span>}</td>
                     <td className="px-3 py-1.5 whitespace-nowrap">{l?.invoice_no ?? '?'}</td>
                     <td className="px-3 py-1.5 text-right">{l ? formatInr(l.amount) : '?'}</td>
                   </tr>
@@ -55,6 +56,7 @@ export function ApprovalCard({ approval, results, onDecide }: { approval: Approv
           <p className="mt-2 whitespace-pre-wrap">{String(approval.args.message ?? '')}</p>
         </div>
       )}
+      {unusual.length > 0 && <p className="mt-3 text-sm text-review">{unusual.length} line{unusual.length === 1 ? ' has' : 's have'} an unusual amount or timing for the vendor. No rule was broken; check the reason in the results before approving.</p>}
       {blocked.length > 0 && <p className="mt-3 text-sm font-medium text-hold">{blocked.length} of these lines are not cleared for release; the bank will refuse them.</p>}
 
       <div className="mt-4 flex gap-2">

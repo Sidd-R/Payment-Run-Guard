@@ -27,6 +27,8 @@ export interface World {
   /** Declared expectations: line_no → codes, notes. */
   expect: Map<number, Set<Code>>;
   notes: Map<number, string>;
+  /** Lines the advisory pattern score must mark unusual; undefined = not checked. */
+  unusual?: Set<number>;
 }
 
 export function mulberry32(seed: number): () => number {

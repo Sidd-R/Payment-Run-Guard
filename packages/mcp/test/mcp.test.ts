@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
+import Database from 'better-sqlite3';
 import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { readCaseDir } from '../../../scripts/caseio.ts';
@@ -172,6 +173,7 @@ describe('stops and validation failures', () => {
 
 describe('payout rail outcomes', () => {
   it('records only the lines the rail paid, and lets an unpaid line be released again after a new approval', async () => {
+    store.voidPayments(); // the hard-1 run above already paid these invoices
     const run = makeRun(readCaseDir(join(ROOT, 'samples', 'hard-1')));
     const ap = await client('ap-mcp', run.token);
     const loaded = await call(ap, 'load_inputs');
@@ -199,5 +201,121 @@ describe('payout rail outcomes', () => {
     const retry = body(await release.handler({ line_nos: [lines[0]] }, ctx));
     expect(retry.released).toBe(1);
     expect(store.payments(run.runId)).toHaveLength(lines.length);
+  });
+});
+
+describe('the same invoice in two runs', () => {
+  const normal = (): Record<string, string> => readCaseDir(join(ROOT, 'samples', 'normal'));
+  const open = async (files = normal()) => {
+    const run = makeRun(files);
+    const ap = await client('ap-mcp', run.token);
+    const bank = await client('bank-mock', run.token);
+    const ds = (await call(ap, 'load_inputs')).body.dataset_id as string;
+    const check = async () => (await call(ap, 'run_checks', { dataset_id: ds })).body;
+    const pay = async (line_nos: number[]) => { approve(run.runId, 'release_payment_batch', { line_nos }); return call(bank, 'release_payment_batch', { line_nos }); };
+    return { ...run, check, pay };
+  };
+  // Every test starts and ends with an empty mock bank, so the order of tests does not matter.
+  beforeEach(() => { store.voidPayments(); });
+  afterAll(() => { store.voidPayments(); });
+
+  it('holds lines already released by an earlier run and leaves the rest releasable', async () => {
+    const a = await open();
+    await a.check();
+    expect((await a.pay([1, 2])).error).toBe(false);
+    const b = await open();
+    const checks = await b.check();
+    expect(checks.flagged_lines.map((l: any) => [l.line_no, l.codes])).toEqual([[1, ['R10']], [2, ['R10']]]);
+    expect(checks.releasable_line_nos).toEqual([3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(checks.vendors_to_investigate).toEqual([]);
+  });
+  it('refuses at the bank when another run pays after this run was checked', async () => {
+    const a = await open();
+    const b = await open();
+    await a.check();
+    expect((await b.check()).releasable_line_nos).toContain(1);
+    expect((await a.pay([1])).error).toBe(false);
+    const refused = await b.pay([1, 3]);
+    expect(refused.error).toBe(true);
+    expect(refused.body).toMatch(/already paid in an earlier run: line 1 .*Nothing was paid/);
+    expect(store.payments(b.runId)).toHaveLength(0);
+    expect((await b.check()).releasable_line_nos).not.toContain(1);
+    expect((await b.pay([3])).error).toBe(false);
+  });
+  it('cannot be bypassed by reformatting the invoice or changing the amount', async () => {
+    const a = await open();
+    await a.check();
+    await a.pay([1]);
+    const files = normal();
+    files['payment_batch.csv'] = files['payment_batch.csv']!.replace('AT/25-26/0201', 'at 25 26 0201').replace('321431.00', '321432.00');
+    files['batch_control.json'] = files['batch_control.json']!.replace('1547799.96', '1547800.96');
+    const checks = await (await open(files)).check();
+    expect(checks.flagged_lines.map((l: any) => [l.line_no, l.codes])).toEqual([[1, ['R10']]]);
+  });
+  it('enforces one live payment per invoice in the database itself', async () => {
+    const pay = (run_id: string) => store.addPayment({ receipt_id: randomUUID(), run_id, batch_id: 'B', line_no: 1, vendor_id: 'V1', invoice_no: run_id === 'x' ? 'INV-1' : 'inv 1', amount_paise: 1, bank_account: '1', ifsc: 'I', approval_id: 'a' });
+    pay('x');
+    expect(() => pay('y')).toThrow(/UNIQUE/);
+  });
+  it('allows the batch again after a mock bank reset, keeping the old payments on record', async () => {
+    const a = await open();
+    await a.check();
+    await a.pay([1]);
+    expect(store.voidPayments()).toBe(1);
+    expect(store.livePaymentCount()).toBe(0);
+    expect(store.payments(a.runId)).toHaveLength(1);
+    const b = await open();
+    expect((await b.check()).releasable_line_nos).toContain(1);
+    expect((await b.pay([1])).error).toBe(false);
+  });
+  it('refuses a second run while the payout rail is still paying the same invoice', async () => {
+    const a = makeRun(normal());
+    const b = makeRun(normal());
+    let finish: () => void = () => undefined;
+    const slow: PayoutRail = { name: 'cashfree-sandbox', pay: (_r, _b, ls) => new Promise((done) => { finish = () => done(ls.map((l) => ({ line_no: l.line_no, receipt_id: `PAY-S${l.line_no}-${randomUUID().slice(0, 4)}`, paid: true, status: 'RECEIVED' }))); }) };
+    const rc = new RunContext(store);
+    const release = bankEndpoint(rc, slow).tools.find((t) => t.name === 'release_payment_batch')!;
+    for (const r of [a, b]) {
+      const ap = await client('ap-mcp', r.token);
+      await call(ap, 'run_checks', { dataset_id: (await call(ap, 'load_inputs')).body.dataset_id });
+      approve(r.runId, 'release_payment_batch', { line_nos: [1] });
+    }
+    const first = release.handler({ line_nos: [1] }, { headers: { 'x-run-token': a.token } } as never);
+    await new Promise((r) => setTimeout(r, 10));
+    const second = await release.handler({ line_nos: [1] }, { headers: { 'x-run-token': b.token } } as never);
+    expect(second.isError).toBe(true);
+    expect((second.content as Array<{ text: string }>)[0]!.text).toMatch(/paying the same invoice right now/);
+    finish();
+    expect((await first).isError).toBeFalsy();
+    expect(store.livePaymentCount()).toBe(1);
+  });
+  it('reports unusual lines to the agent without making them unreleasable', async () => {
+    const checks = await (await open(readCaseDir(join(ROOT, 'samples', 'unusual')))).check();
+    expect(checks.unusual_lines.map((l: any) => l.line_no)).toEqual([2, 7, 11]);
+    expect(checks.flagged_lines).toEqual([]);
+    expect(checks.releasable_line_nos).toHaveLength(12);
+  });
+});
+
+describe('databases from before cross-run protection', () => {
+  it('gains invoice numbers from saved results, even when an invoice was already paid twice', () => {
+    const file = join(tmp, 'old.sqlite');
+    const old = new Database(file);
+    old.exec(`CREATE TABLE mock_payments (receipt_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, batch_id TEXT NOT NULL, line_no INTEGER NOT NULL, vendor_id TEXT NOT NULL,
+      amount_paise INTEGER NOT NULL, bank_account TEXT NOT NULL, ifsc TEXT NOT NULL, approval_id TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE (run_id, line_no));
+      CREATE TABLE check_results (run_id TEXT NOT NULL, seq INTEGER NOT NULL, created_at TEXT NOT NULL, results_json TEXT NOT NULL, PRIMARY KEY (run_id, seq));`);
+    for (const [i, run] of ['r1', 'r2'].entries()) {
+      old.prepare('INSERT INTO mock_payments VALUES (?, ?, ?, 1, ?, 100, ?, ?, ?, ?)').run(`PAY-${i}`, run, 'B', 'V1', '1', 'I', 'a', `2026-12-0${i + 1}T20:00:00.000Z`);
+      old.prepare('INSERT INTO check_results VALUES (?, 1, ?, ?)').run(run, 'x', JSON.stringify({ lines: [{ line_no: 1, invoice_no: 'INV-1' }] }));
+    }
+    old.close();
+    const upgraded = new Store(file);
+    expect(upgraded.allPayments().map((p) => p.invoice_no)).toEqual(['INV-1', 'INV-1']);
+    // 20:00 UTC is already the next day in India.
+    expect(upgraded.priorPayments('r3')).toMatchObject([{ receipt_id: 'PAY-0', invoice_no: 'INV-1', paid_on: '2026-12-02' }]);
+    upgraded.db.close();
+    const again = new Store(file);
+    expect(again.livePaymentCount()).toBe(2);
+    again.db.close();
   });
 });

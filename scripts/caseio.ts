@@ -20,4 +20,6 @@ export interface Expected {
   headline: Record<'release' | 'hold' | 'review', { count: number; amount: string }>;
   lines: Array<{ line_no: number; outcome: string; codes: string[] }>;
   notes: Record<string, string>;
+  /** Line numbers the advisory pattern score must mark unusual (exact set; checked only when present). */
+  unusual?: number[];
 }

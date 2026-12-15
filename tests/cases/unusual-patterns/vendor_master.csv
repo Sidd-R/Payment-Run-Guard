@@ -1,0 +1,11 @@
+vendor_id,name,gstin,email_domain,bank_account,ifsc,bank_changed_on,callback_verified,status
+V101,Acme Traders,24OFVFI4351F1ZL,acmetraders.co,790947567326,ZYBK0349803,,false,active
+V102,Kestrel Packaging,33BKXFY1413H1ZD,kestrelpack.in,690623281726,QXBN0292887,2026-08-11,true,active
+V103,Nilgiri Freight Lines,24VRICY1763Z1ZL,nilgirifreight.in,127575387591,SYNB0840706,,false,active
+V104,Saffron Office Supplies,36WHFCM0351M1ZF,saffronoffice.in,431899722935,ZYBK0581931,,false,active
+V105,Tarang Electricals,27PAUCG0861K1ZN,tarangelec.in,674443227372,QXBN0934233,,false,active
+V106,Vindhya Chemicals,27ULMCT2322A1ZJ,vindhyachem.in,983114957297,SYNB0329899,2026-07-14,true,active
+V107,Orchid Facility Services,36BMBFL0975N1Z8,orchidfacility.in,137895617086,ZYBK0707890,,false,active
+V108,Meridian Print Works,07ZIPCI5687Q1Z7,meridianprint.in,313079755722,QXBN0882847,,false,active
+V109,Lotus Cloud Systems,27JUICP4110L1ZZ,lotuscloud.in,551865194467,SYNB0420787,,false,active
+V110,Banyan Steel Components,24BRVFX5297Q1ZS,banyansteel.in,245833261930,ZYBK0982129,2026-06-16,true,active

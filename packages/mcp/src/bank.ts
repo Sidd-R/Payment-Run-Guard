@@ -1,7 +1,7 @@
 /** bank-mock: the consequential tools. Both require a matching approved approval row. */
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { formatInr, validateDraft } from '@prg/engine';
+import { formatInr, normInvoice, validateDraft } from '@prg/engine';
 import { fail, text, type McpEndpointDef, type McpToolDef } from './http.ts';
 import type { RunContext } from './context.ts';
 import { mockRail, type PayoutRail } from './rails.ts';
@@ -11,13 +11,16 @@ const id = (prefix: string): string => `${prefix}-${randomBytes(4).toString('hex
 export const BANK_TOOLS = ['release_payment_batch', 'send_vendor_verification_request'] as const;
 
 export function bankEndpoint(rc: RunContext, rail: PayoutRail = mockRail): McpEndpointDef {
+  /** vendor|invoice keys a release call is paying right now (the rail call is async). */
+  const inFlight = new Set<string>();
+  const invoiceKey = (l: { vendor_id: string; invoice_no: string }): string => `${l.vendor_id}|${normInvoice(l.invoice_no)}`;
   const guard = (fn: McpToolDef['handler']): McpToolDef['handler'] => async (args, ctx) => {
     try { return await fn(args, ctx); } catch (err) { return fail(err instanceof Error ? err.message : String(err)); }
   };
 
   const release: McpToolDef = {
     name: 'release_payment_batch',
-    description: `Release (pay) the given batch lines through the ${rail.name === 'mock' ? 'mock bank' : 'Cashfree Payouts sandbox (test money only)'}. Requires human approval. Only lines whose outcome is RELEASE in the latest run_checks result are accepted; anything else is refused. Returns one receipt per line with its payout status; lines the rail did not pay are listed as not paid.`,
+    description: `Release (pay) the given batch lines through the ${rail.name === 'mock' ? 'mock bank' : 'Cashfree Payouts sandbox (test money only)'}. Requires human approval. Only lines whose outcome is RELEASE in the latest run_checks result are accepted; and never an invoice already paid in another run; anything else is refused. Returns one receipt per line with its payout status; lines the rail did not pay are listed as not paid.`,
     inputSchema: { line_nos: z.array(z.number().int()).min(1) },
     annotations: { readOnlyHint: false, destructiveHint: true },
     handler: guard(async (a, ctx) => {
@@ -34,20 +37,29 @@ export function bankEndpoint(rc: RunContext, rail: PayoutRail = mockRail): McpEn
       const paid = new Set(rc.store.payments(run.id).map((p) => p.line_no));
       const again = lineNos.filter((n) => paid.has(n));
       if (again.length) return fail(`Refused: already paid in this run: lines ${again.join(', ')}. Nothing was paid.`);
+      const { ds } = rc.load(run.id);
+      const lines = lineNos.map((n) => ds.batch.find((x) => x.line_no === n)!);
+      // Another run may have paid the same invoice after this run was checked.
+      const prior = new Map(rc.store.priorPayments(run.id).map((p) => [`${p.vendor_id}|${normInvoice(p.invoice_no)}`, p]));
+      const repeats = lines.flatMap((l) => { const p = prior.get(`${l.vendor_id}|${normInvoice(l.invoice_no)}`); return p ? [`line ${l.line_no} (${l.invoice_no}, receipt ${p.receipt_id})`] : []; });
+      const busy = lines.filter((l) => inFlight.has(invoiceKey(l))).map((l) => `line ${l.line_no} (${l.invoice_no})`);
+      if (busy.length) return fail(`Refused: another run is paying the same invoice right now: ${busy.join(', ')}. Nothing was paid. Call run_checks again to get the updated outcomes.`);
+      if (repeats.length) return fail(`Refused: already paid in an earlier run: ${repeats.join(', ')}. Nothing was paid. Call run_checks again to get the updated outcomes.`);
       const approvalId = rc.store.consumeApproval(run.id, 'release_payment_batch', { line_nos: lineNos });
       if (!approvalId) return fail('Refused: no human approval on record for exactly these lines. Nothing was paid.');
-      const { ds } = rc.load(run.id);
-      const lines = lineNos.map((n) => {
-        const l = ds.batch.find((x) => x.line_no === n)!;
-        return { src: l, payout: { line_no: n, vendor_id: l.vendor_id, vendor_name: byNo.get(n)?.vendor_name || l.vendor_id, invoice_no: l.invoice_no, amount_paise: l.amount } };
-      });
-      const outcome = await rail.pay(run.id, results.batch_id, lines.map((x) => x.payout));
-      const insert = rc.store.db.prepare('INSERT INTO mock_payments VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+      // Hold these invoices while the rail is paying, so a concurrent run cannot pay them in the meantime.
+      lines.forEach((l) => inFlight.add(invoiceKey(l)));
+      let outcome;
+      try {
+        outcome = await rail.pay(run.id, results.batch_id, lines.map((l) => ({ line_no: l.line_no, vendor_id: l.vendor_id, vendor_name: byNo.get(l.line_no)?.vendor_name || l.vendor_id, invoice_no: l.invoice_no, amount_paise: l.amount })));
+      } finally {
+        lines.forEach((l) => inFlight.delete(invoiceKey(l)));
+      }
       const record = rc.store.db.prepare('INSERT INTO payout_rail_records VALUES (?, ?, ?, ?, ?, ?)');
       const receipts = rc.store.db.transaction(() => outcome.map((o) => {
-        const l = lines.find((x) => x.payout.line_no === o.line_no)!.src;
+        const l = lines.find((x) => x.line_no === o.line_no)!;
         if (o.paid) {
-          insert.run(o.receipt_id, run.id, results.batch_id, o.line_no, l.vendor_id, l.amount, l.bank_account, l.ifsc, approvalId, new Date().toISOString());
+          rc.store.addPayment({ receipt_id: o.receipt_id, run_id: run.id, batch_id: results.batch_id, line_no: l.line_no, vendor_id: l.vendor_id, invoice_no: l.invoice_no, amount_paise: l.amount, bank_account: l.bank_account, ifsc: l.ifsc, approval_id: approvalId });
           record.run(o.receipt_id, rail.name, o.status, o.rail_ref ?? null, o.utr ?? null, o.detail ?? null);
         }
         return { line_no: o.line_no, vendor_id: l.vendor_id, amount: formatInr(l.amount), paid: o.paid, receipt_id: o.paid ? o.receipt_id : undefined, status: o.status, ...(o.rail_ref ? { rail_ref: o.rail_ref } : {}), ...(o.utr ? { utr: o.utr } : {}), ...(o.detail ? { detail: o.detail } : {}) };

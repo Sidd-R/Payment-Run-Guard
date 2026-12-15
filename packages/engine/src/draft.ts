@@ -54,6 +54,10 @@ export function allowedFigures(r: Results): { numbers: Set<string>; dates: Set<s
     addPaise(l.amount);
     l.hits.forEach((h) => { addText(h.reason); h.refs.forEach((ref) => ref.row !== undefined && numbers.add(key(ref.row))); });
     l.notes.forEach(addText);
+    if (l.anomaly?.unusual) {
+      numbers.add(key(l.anomaly.score ?? 0));
+      l.anomaly.signals.forEach((s) => { addText(s.reason); s.refs.forEach((ref) => ref.row !== undefined && numbers.add(key(ref.row))); });
+    }
   }
   return { numbers, dates };
 }

@@ -1,5 +1,6 @@
 /** SQLite store shared by the API server and the MCP tools (one process, one file). */
 import Database from 'better-sqlite3';
+import { normInvoice, type PriorPayment, type Results } from '@prg/engine';
 
 export type RunStatus = 'running' | 'waiting_approval' | 'waiting_input' | 'completed' | 'failed' | 'cancelled';
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'used';
@@ -65,6 +66,7 @@ CREATE TABLE IF NOT EXISTS investigator_notes (
 CREATE TABLE IF NOT EXISTS mock_payments (
   receipt_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, batch_id TEXT NOT NULL, line_no INTEGER NOT NULL, vendor_id TEXT NOT NULL,
   amount_paise INTEGER NOT NULL, bank_account TEXT NOT NULL, ifsc TEXT NOT NULL, approval_id TEXT NOT NULL, created_at TEXT NOT NULL,
+  invoice_no TEXT, invoice_key TEXT, voided_at TEXT,
   UNIQUE (run_id, line_no)
 );
 CREATE TABLE IF NOT EXISTS payout_rail_records (
@@ -75,6 +77,17 @@ CREATE TABLE IF NOT EXISTS mock_verification_requests (
   approval_id TEXT NOT NULL, created_at TEXT NOT NULL
 );
 `;
+
+/** One live payment per vendor + normalised invoice, across every run. Voided (reset) payments do not count. */
+const PAYMENT_INDEX = `CREATE UNIQUE INDEX IF NOT EXISTS mock_payments_once ON mock_payments (vendor_id, invoice_key) WHERE voided_at IS NULL`;
+
+export interface PaymentInsert {
+  receipt_id: string; run_id: string; batch_id: string; line_no: number; vendor_id: string; invoice_no: string;
+  amount_paise: number; bank_account: string; ifsc: string; approval_id: string;
+}
+
+/** Calendar date in India for a stored UTC timestamp. */
+const indiaDate = (iso: string): string => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
 const now = (): string => new Date().toISOString();
 
@@ -100,6 +113,28 @@ export class Store {
     this.db = new Database(file);
     this.db.pragma('journal_mode = WAL');
     this.db.exec(SCHEMA);
+    this.migratePayments();
+    this.db.exec(PAYMENT_INDEX);
+  }
+
+  /** Databases from before cross-run duplicate protection: add the columns and fill in past invoice numbers. */
+  private migratePayments(): void {
+    const cols = (this.db.pragma('table_info(mock_payments)') as Array<{ name: string }>).map((c) => c.name);
+    if (cols.includes('invoice_key')) return;
+    this.db.transaction(() => {
+      for (const c of ['invoice_no', 'invoice_key', 'voided_at']) this.db.exec(`ALTER TABLE mock_payments ADD COLUMN ${c} TEXT`);
+      const rows = this.db.prepare('SELECT receipt_id, run_id, line_no, vendor_id FROM mock_payments ORDER BY created_at, rowid').all() as Array<{ receipt_id: string; run_id: string; line_no: number; vendor_id: string }>;
+      const seen = new Set<string>();
+      for (const r of rows) {
+        const invoice = this.latestResults<Results>(r.run_id)?.lines.find((l) => l.line_no === r.line_no)?.invoice_no;
+        if (invoice === undefined) continue;
+        // An invoice that was already paid twice keeps its key on the first payment only, so the unique index can be built.
+        const key = normInvoice(invoice);
+        const first = !seen.has(`${r.vendor_id}|${key}`);
+        seen.add(`${r.vendor_id}|${key}`);
+        this.db.prepare('UPDATE mock_payments SET invoice_no = ?, invoice_key = ? WHERE receipt_id = ?').run(invoice, first ? key : null, r.receipt_id);
+      }
+    })();
   }
 
   // ---- runs ----
@@ -114,7 +149,7 @@ export class Store {
     return token ? (this.db.prepare('SELECT * FROM runs WHERE run_token = ?').get(token) as RunRow | undefined) : undefined;
   }
   listRuns(): RunRow[] {
-    return this.db.prepare('SELECT * FROM runs ORDER BY created_at DESC').all() as RunRow[];
+    return this.db.prepare('SELECT * FROM runs ORDER BY created_at DESC, rowid DESC').all() as RunRow[];
   }
   updateRun(id: string, patch: Partial<Omit<RunRow, 'id'>>): void {
     const keys = Object.keys(patch);
@@ -184,6 +219,27 @@ export class Store {
   }
 
   // ---- mock bank ----
+  addPayment(p: PaymentInsert): void {
+    this.db.prepare(`INSERT INTO mock_payments (receipt_id, run_id, batch_id, line_no, vendor_id, amount_paise, bank_account, ifsc, approval_id, created_at, invoice_no, invoice_key)
+      VALUES (@receipt_id, @run_id, @batch_id, @line_no, @vendor_id, @amount_paise, @bank_account, @ifsc, @approval_id, @created_at, @invoice_no, @invoice_key)`)
+      .run({ ...p, created_at: now(), invoice_key: normInvoice(p.invoice_no) });
+  }
+  /** Invoices paid by every run except this one (reset payments excluded). */
+  priorPayments(exceptRunId: string): PriorPayment[] {
+    const rows = this.db.prepare('SELECT run_id, batch_id, receipt_id, vendor_id, invoice_no, created_at FROM mock_payments WHERE run_id != ? AND invoice_key IS NOT NULL AND voided_at IS NULL ORDER BY created_at, rowid').all(exceptRunId) as Array<Omit<PriorPayment, 'paid_on'> & { created_at: string }>;
+    return rows.map(({ created_at, ...p }) => ({ ...p, paid_on: indiaDate(created_at) }));
+  }
+  /** Every payment ever made, reset ones included (reporting). */
+  allPayments(): Array<{ run_id: string; batch_id: string; line_no: number; vendor_id: string; invoice_no: string | null; amount_paise: number }> {
+    return this.db.prepare('SELECT run_id, batch_id, line_no, vendor_id, invoice_no, amount_paise FROM mock_payments ORDER BY created_at, rowid').all() as never;
+  }
+  livePaymentCount(): number {
+    return (this.db.prepare('SELECT COUNT(*) AS n FROM mock_payments WHERE voided_at IS NULL').get() as { n: number }).n;
+  }
+  /** Reset the mock bank: past payments stay on record but no longer block their invoices. Returns how many. */
+  voidPayments(): number {
+    return this.db.prepare('UPDATE mock_payments SET voided_at = ? WHERE voided_at IS NULL').run(now()).changes;
+  }
   payments(runId: string): Array<{ receipt_id: string; line_no: number; vendor_id: string; amount_paise: number; created_at: string; rail: string; status: string; rail_ref: string | null; utr: string | null; detail: string | null }> {
     return this.db.prepare(`SELECT p.receipt_id, p.line_no, p.vendor_id, p.amount_paise, p.created_at,
       COALESCE(r.rail, 'mock') AS rail, COALESCE(r.status, 'PAID') AS status, r.rail_ref, r.utr, r.detail

@@ -47,6 +47,9 @@ const CASES: CaseDef[] = [
   { name: 'c1-control-off-by-one', description: 'Hard case 3: control total is ₹1 more than the batch sum. Expect STOP: nothing released, difference ₹1 reported.', build: () => {
     const w = baseWorld(73); f.controlOff(w, 100); return w;
   } },
+  { name: 'unusual-patterns', sample: 'unusual', description: 'No rule matches, but the advisory pattern score marks three lines: Kestrel at 2.4 times its median (below R8), Vindhya at a quarter of its median, and Lotus paid for the first time in months. Expect all lines RELEASE, lines 2, 7 and 11 unusual, and no score for Orchid (3 past payments).', build: () => {
+    const w = baseWorld(97); f.unusualAmount(w, 2, 2.4); f.unusualAmount(w, 7, 0.25); f.dormantVendor(w, 'V109', 200); f.shortHistory(w, 'V107'); return w;
+  } },
   { name: 'hard-combo', sample: 'hard-1', description: 'Hard case 1 and more: Acme Traders ₹4,20,000 with bank changed 3 days ago (unverified) and a bank-change email from acme-traders.co (R5+R9); INV-0042 vs inv0042 (R1); bad GSTIN (R6); same-amount payment 5 days ago (R3); thin-history spike (no R8).', build: () => {
     const w = baseWorld(83);
     const acme = w.batch.find((l) => l.no === 1)!;
@@ -107,6 +110,7 @@ export function expectedOf(def: CaseDef, w: World): unknown {
     headline: { release: bucket('RELEASE'), hold: bucket('HOLD'), review: bucket('REVIEW') },
     lines,
     notes: Object.fromEntries([...w.notes].map(([no, text]) => [String(no), text])),
+    ...(w.unusual ? { unusual: [...w.unusual].sort((a, b) => a - b) } : {}),
   };
 }
 

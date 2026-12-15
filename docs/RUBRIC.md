@@ -61,7 +61,15 @@ Quick edit recipes:
 | R8 | Vendor has **≥ 3** history rows and amount is **strictly greater** than 3 × their median amount (median of an even count = average of the middle two). Exactly 3 × is not flagged. | REVIEW |
 | R9 | An email names the vendor (id, name, or one of its batch invoice numbers) and its `From:` domain is **1 or 2** edits (Levenshtein) from the master `email_domain`. Same domain or ≥ 3 edits away: no R9. | HOLD |
 
+**R10, across runs (not visible in the files).** If this app already released the same vendor + normalised invoice in an earlier run, the line is **HOLD R10**. For a hand-built case, start from an empty mock bank (Dashboard → Reset mock bank) and R10 never applies.
+
 **Step 3, outcome.** Any HOLD code → HOLD. Otherwise any REVIEW code → REVIEW. No codes → RELEASE.
+
+**Pattern score (advisory, never changes the outcome).** Needs at least 4 past payments dated on or before `payment_date`; otherwise no score.
+
+- *Amount:* take the median of the vendor's past amounts and the median absolute deviation (MAD) from it. Spread = the larger of 1.4826 × MAD and 15% of the median. Distance = |amount − median| ÷ spread.
+- *Timing:* the same on the days between the vendor's payment dates (at least 4 different dates), compared with the days from the last payment to `payment_date`. Smallest spread is 25% of the median gap.
+- Score = distance ÷ 3.5 × 50, rounded down, at most 100; the line shows the higher of the two. **50 or more is unusual.** `samples/unusual` has one high amount (line 2), one low amount (line 7) and one vendor paid after a long gap (line 11).
 
 **Step 4, headline.** `Release N lines · ₹X` (RELEASE lines), `Held M lines · ₹Y protected` (sum of HOLD amounts), `Review K lines`.
 

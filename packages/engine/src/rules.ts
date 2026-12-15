@@ -1,10 +1,25 @@
+import { scoreLine } from './anomaly.ts';
 import { checkGstin } from './gstin.ts';
 import { FILES } from './load.ts';
 import { formatInr } from './money.ts';
 import { daysBetween, levenshtein, normAccount, normIfsc, normInvoice } from './normalize.ts';
-import type { Bucket, Dataset, Email, Hit, HistoryRow, LineResult, Outcome, PaymentLine, Results, RuleCode, SourceRef, Vendor } from './types.ts';
+import type { Bucket, Dataset, Email, Hit, HistoryRow, LineResult, Outcome, PaymentLine, PriorPayment, Results, RuleCode, SourceRef, Vendor } from './types.ts';
 
 export const THRESHOLDS = { r3Days: 7, r5Days: 30, r8Multiple: 3, r8MinHistory: 3, r9MaxDistance: 2 };
+
+export const RULE_LABELS: Record<RuleCode, string> = {
+  C1: 'Control total mismatch',
+  R1: 'Already paid in history',
+  R2: 'Repeated in the batch',
+  R3: 'Same amount paid recently',
+  R4: 'Bank details differ from master',
+  R5: 'Unverified bank change',
+  R6: 'Invalid GSTIN',
+  R7: 'Vendor inactive or unknown',
+  R8: 'Amount above 3 times the median',
+  R9: 'Lookalike email domain',
+  R10: 'Already released in an earlier run',
+};
 
 const B = FILES.batch;
 const V = FILES.vendors;
@@ -38,7 +53,7 @@ export function mentions(email: Email, vendorId: string, names: string[], invoic
   return invoices.some((inv) => inv && grams.has(inv));
 }
 
-function lineHits(l: PaymentLine, ds: Dataset, firstSeen: Map<string, PaymentLine>): { hits: Hit[]; notes: string[] } {
+function lineHits(l: PaymentLine, ds: Dataset, firstSeen: Map<string, PaymentLine>, paid: PriorPayment[]): { hits: Hit[]; notes: string[] } {
   const hits: Hit[] = [];
   const notes: string[] = [];
   const pay = ds.control.payment_date;
@@ -50,6 +65,15 @@ function lineHits(l: PaymentLine, ds: Dataset, firstSeen: Map<string, PaymentLin
   for (const h of past.filter((x) => normInvoice(x.invoice_no) === inv)) {
     hits.push(hold('R1', `Invoice ${l.invoice_no} was already paid as ${h.invoice_no} on ${h.paid_on} (UTR ${h.utr || 'not recorded'}, ${H} row ${h.row}).`,
       [bref(l, 'invoice_no'), href(h, 'invoice_no'), href(h, 'utr')]));
+  }
+
+  // R10: already released by this app in another run, whatever the uploaded history says.
+  const prior = paid.find((p) => p.vendor_id === l.vendor_id && normInvoice(p.invoice_no) === inv);
+  if (prior) {
+    hits.push({
+      ...hold('R10', `Invoice ${l.invoice_no} was already released in an earlier run (batch ${prior.batch_id}, receipt ${prior.receipt_id}, on ${prior.paid_on}).`, [bref(l, 'invoice_no')]),
+      earlier_run_id: prior.run_id,
+    });
   }
 
   // R2: repeated within the batch (every line after the first).
@@ -131,7 +155,7 @@ function lineHits(l: PaymentLine, ds: Dataset, firstSeen: Map<string, PaymentLin
 /** Shown when no vendor emails were uploaded, so the reviewer knows R9 did not run. */
 export const NO_EMAILS_NOTE = 'No vendor emails were provided, so R9 (lookalike-domain email) was not checked. All other checks ran as normal.';
 
-const ORDER: RuleCode[] = ['C1', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9'];
+const ORDER: RuleCode[] = ['C1', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9', 'R10'];
 
 function outcomeOf(hits: Hit[]): Outcome {
   if (hits.some((h) => h.outcome === 'HOLD')) return 'HOLD';
@@ -144,8 +168,8 @@ function bucket(lines: LineResult[], o: Outcome): Bucket {
   return { count: sel.length, amount: sel.reduce((s, l) => s + l.amount, 0) };
 }
 
-/** Apply C1 and R1–R9 to a loaded dataset. Pure and deterministic. */
-export function runChecks(ds: Dataset): Results {
+/** Apply C1 and R1–R10 to a loaded dataset. Pure and deterministic. `paid` lists invoices released in other runs. */
+export function runChecks(ds: Dataset, paid: PriorPayment[] = []): Results {
   const sorted = [...ds.batch].sort((a, b) => a.line_no - b.line_no);
   const firstSeen = new Map<string, PaymentLine>();
   for (const l of sorted) {
@@ -165,7 +189,7 @@ export function runChecks(ds: Dataset): Results {
   };
 
   const lines: LineResult[] = sorted.map((l) => {
-    const { hits, notes } = lineHits(l, ds, firstSeen);
+    const { hits, notes } = lineHits(l, ds, firstSeen, paid);
     const lineOutcome = outcomeOf(hits);
     const outcome: Outcome = stop ? 'STOP' : lineOutcome;
     const codes = [...new Set(hits.map((h) => h.code))].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
@@ -174,7 +198,7 @@ export function runChecks(ds: Dataset): Results {
       line_no: l.line_no, row: l.row, vendor_id: l.vendor_id, vendor_name: l.vendor_name, invoice_no: l.invoice_no, amount: l.amount,
       outcome, codes: stop ? ['C1', ...codes] : codes,
       reason: stop ? 'Run stopped: the batch total does not match the control total.' : lead?.reason ?? 'No rule matched; safe to release.',
-      hits, notes, refs: [bref(l)],
+      hits, notes, anomaly: scoreLine(l, ds), refs: [bref(l)],
     };
   });
 

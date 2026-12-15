@@ -32,7 +32,12 @@ export function resultsView(r: Results, datasetId: string): unknown {
     })),
     run_notes: r.run_notes ?? [],
     releasable_line_nos: r.stop ? [] : r.lines.filter((l) => l.outcome === 'RELEASE').map((l) => l.line_no),
-    vendors_to_investigate: r.stop ? [] : [...new Set(r.lines.filter((l) => l.outcome === 'HOLD' || l.outcome === 'REVIEW').map((l) => l.vendor_id))],
+    unusual_lines: r.stop ? [] : r.lines.filter((l) => l.anomaly?.unusual).map((l) => ({
+      line_no: l.line_no, vendor_id: l.vendor_id, vendor_name: l.vendor_name, outcome: l.outcome, score: l.anomaly?.score,
+      reasons: l.anomaly?.signals.map((s) => s.reason), source: refText({ file: 'payment_batch.csv', row: l.row }),
+    })),
+    // A line held only because it was already released (R10) has nothing to look for in emails.
+    vendors_to_investigate: r.stop ? [] : [...new Set(r.lines.filter((l) => (l.outcome === 'HOLD' || l.outcome === 'REVIEW') && l.codes.some((c) => c !== 'R10')).map((l) => l.vendor_id))],
   };
 }
 
@@ -59,14 +64,14 @@ export function apEndpoint(rc: RunContext): McpEndpointDef {
     },
     {
       name: 'run_checks',
-      description: 'Apply the payment controls (C1, R1-R9) to the loaded dataset in code. Returns the results table: headline, flagged lines with codes, one-sentence reasons and file:row#column source refs, releasable line numbers and vendors to investigate. These outcomes are final; never change them.',
+      description: 'Apply the payment controls (C1, R1-R10) to the loaded dataset in code. Returns the results table: headline, flagged lines with codes, one-sentence reasons and file:row#column source refs, releasable line numbers, vendors to investigate, and unusual_lines (an advisory pattern score that never changes an outcome). These outcomes are final; never change them.',
       inputSchema: { dataset_id: z.string() },
       annotations: { readOnlyHint: true },
       handler: guard(async (a, ctx) => {
         const run = rc.run(ctx);
         const { id, ds } = rc.load(run.id);
         if (a.dataset_id !== id) return fail(`Unknown dataset_id ${String(a.dataset_id)}; this run's dataset is ${id}.`);
-        const results = runChecks(ds);
+        const results = runChecks(ds, rc.store.priorPayments(run.id));
         rc.store.saveResults(run.id, results);
         return text(resultsView(results, id));
       }),

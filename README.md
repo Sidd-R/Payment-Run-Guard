@@ -43,7 +43,7 @@ Open **http://127.0.0.1:8795**, choose **Load sample → hard-1**, and press **S
 
 | Command | What it does |
 |---|---|
-| `npm run gen` | Rebuilds the 14 test cases in `tests/cases/` and the 3 samples in `samples/` (normal, hard-1, hard-2) from a clean base plus named fault injections. Expected answers come from the faults, not from the engine. |
+| `npm run gen` | Rebuilds the 15 test cases in `tests/cases/` and the 4 samples in `samples/` (normal, unusual, hard-1, hard-2) from a clean base plus named fault injections. Expected answers come from the faults, not from the engine. |
 | `npm run eval` | Runs the deterministic engine on every case; prints per-case diffs and `score: X/N`. |
 | `npm run eval:agent [case …]` | Runs cases end to end through TrueForge with approvals auto-approved (test-only constructor option; impossible to enable from the UI or API). Checks outcomes, paid lines, a validated summary and the ask-user on C1; prints score, tokens and cost. Stop `npm start` first: both use the MCP port. |
 | `npm run validate` | Typecheck, lint, web build, unit tests, integration tests and `eval`. |
@@ -66,7 +66,7 @@ Earlier, on Meta Muse (`muse/muse-spark-1-3-contributor`, 10 Dec): 14/14, 15–8
 ```
 apps/web          React + Vite + Tailwind + shadcn/ui: upload, live timeline, approval card, results with clickable sources
 apps/server       Express + SQLite: REST + SSE, run manager (TrueForge sessions, event log, approvals, retry/fallback)
-packages/engine   Pure deterministic rules (C1, R1–R9), GSTIN checksum, validation, draft checker. No I/O.
+packages/engine   Pure deterministic rules (C1, R1–R10), advisory pattern score, GSTIN checksum, validation, draft checker. No I/O.
 packages/mcp      MCP servers on 127.0.0.1 (bearer token + per-run token): ap-mcp and bank-mock, SQLite store
 packages/trueforge  TrueForge REST/SSE client, delta merging, retry/fallback, local launcher
 agents/           TrueForge agent spec + vendor-investigator subagent instructions
@@ -76,6 +76,12 @@ docs/             RUBRIC.md, INPUT_CARD.md, DECISIONS.md
 ```
 
 **The model never does arithmetic.** `load_inputs` validates the files; `run_checks` applies the rules in code and returns outcomes with source refs; the model only investigates emails, explains, and drafts. `validate_draft` rejects any draft containing a number or date that is not in the results table, and the agent revises until it passes. Then `release_payment_batch` is called with exactly the releasable lines and TrueForge pauses for approval.
+
+**The same invoice is never paid twice, even across runs.** `run_checks` holds any line whose vendor and normalised invoice number was released by an earlier run (R10), and the mock bank refuses it again at payment time, backed by a unique index in SQLite. **Reset mock bank** (dashboard, or the note shown when a sample is loaded) lets a demo batch run again; the samples share invoice numbers, so reset between them.
+
+**Pattern score (advisory).** Each line gets a 0–100 score for how far its amount and payment timing sit from the vendor's own history (median and median absolute deviation; details in [`docs/RUBRIC.md`](docs/RUBRIC.md)). 50 or more is shown as unusual to the approver. It never changes an outcome.
+
+**Dashboard** (`/dashboard`): totals released, held and in review, top flagged vendors and most common rules. Each batch id counts once, using its latest run.
 
 **TrueForge features used:**
 - Registry agent `payment-run-guard` synced idempotently on start; every run is a session under it, linked from the UI ("Open in TrueForge").
