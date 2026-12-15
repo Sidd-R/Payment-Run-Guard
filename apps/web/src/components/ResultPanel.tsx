@@ -3,6 +3,7 @@ import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { Anomaly, Results, SourceRef } from '@prg/engine';
 import type { FixAction, FixRequest, OverrideRow, Payment, VendorRisk } from '@/lib/api';
+import { alertsByVendor, InjectionNote } from './InjectionNote';
 import { Evidence } from './Evidence';
 import { LineFix, type FixState } from './Fixes';
 import { OverrideNote } from './Override';
@@ -71,6 +72,7 @@ export function ResultPanel({ runId, results, summary, notes, risk = {}, payment
   const paid = new Map(payments.map((p) => [p.line_no, p]));
   const paidTotal = payments.reduce((s, p) => s + p.amount_paise, 0);
   const lines = [...results.lines].sort((a, b) => ORDER[a.outcome] - ORDER[b.outcome] || a.line_no - b.line_no);
+  const emailAlerts = alertsByVendor(results);
 
   return (
     <div className="space-y-6">
@@ -123,6 +125,7 @@ export function ResultPanel({ runId, results, summary, notes, risk = {}, payment
             <tbody>
               {lines.map((l) => {
                 const note = notes[l.vendor_id];
+                const injection = emailAlerts.get(l.vendor_id);
                 const flagged = l.outcome === 'HOLD' || l.outcome === 'REVIEW';
                 const receipt = paid.get(l.line_no);
                 const override = overrideByLine.get(l.line_no);
@@ -164,7 +167,8 @@ export function ResultPanel({ runId, results, summary, notes, risk = {}, payment
                       {l.notes.map((n, i) => <p key={i} className="mt-2 text-xs text-muted-foreground">{n}</p>)}
                       {l.amount_profile && <AmountChart p={l.amount_profile} outcome={l.outcome} />}
                       {l.anomaly?.unusual && <PatternNote a={l.anomaly} onOpen={onOpen} />}
-                      {note && flagged && <p className="mt-2 rounded-md bg-muted px-2.5 py-1.5 text-xs"><span className="font-medium">Investigator:</span> {note}</p>}
+                      {injection && <InjectionNote alerts={injection} />}
+                      {note && flagged && <p className="mt-2 rounded-md bg-muted px-2.5 py-1.5 text-xs"><span className="font-medium">Investigator (AI, descriptive only):</span> {note}</p>}
                       {override && <OverrideNote o={override} paid={Boolean(receipt)} onUndo={actions ? () => actions.undo(l.line_no) : undefined} />}
                       {receipt && (
                         <p className="num mt-1 text-xs text-release">

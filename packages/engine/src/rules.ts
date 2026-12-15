@@ -1,5 +1,6 @@
 import { ANOMALY, fit, scoreLine } from './anomaly.ts';
 import { checkGstin, gstinCheckChar } from './gstin.ts';
+import { emailAlertNote, emailAlerts } from './injection.ts';
 import { FILES } from './load.ts';
 import { maskAccount } from './mask.ts';
 import { formatInr } from './money.ts';
@@ -300,6 +301,7 @@ export function runChecks(ds: Dataset, paid: PriorPayment[] = [], settings: Rule
     };
   });
 
+  const alerts = emailAlerts(ds, settings.r9MaxDistance);
   return {
     batch_id: ds.control.batch_id,
     payment_date: ds.control.payment_date,
@@ -309,7 +311,9 @@ export function runChecks(ds: Dataset, paid: PriorPayment[] = [], settings: Rule
     run_notes: stop ? [] : [
       ...(ds.emails.length === 0 && !settings.off.includes('R9') ? [NO_EMAILS_NOTE] : []),
       ...(settings.off.length ? [`${settings.off.join(', ')} ${settings.off.length === 1 ? 'is' : 'are'} turned off in Rule settings, so ${settings.off.length === 1 ? 'it was' : 'they were'} not checked.`] : []),
+      ...alerts.map(emailAlertNote),
     ],
+    email_alerts: stop ? [] : alerts,
     settings,
   };
 }

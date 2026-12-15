@@ -7,6 +7,7 @@ export * from './load.ts';
 export * from './anomaly.ts';
 export * from './mask.ts';
 export * from './investigate.ts';
+export * from './injection.ts';
 export * from './settings.ts';
 export * from './rules.ts';
 export * from './draft.ts';

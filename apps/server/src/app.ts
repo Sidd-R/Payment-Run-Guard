@@ -14,6 +14,7 @@ import { vendorRisk, type VendorRisk } from './risk.ts';
 import { createRun, expandEmailsZip } from './runs.ts';
 import { buildBankFile, parsePayingAccount, payingAccount } from './bankfile.ts';
 import { HttpError } from './errors.ts';
+import { guardRequests, isUserFacing, limitRate } from './security.ts';
 import { applyFixes, controlText, rerunOutcome, type FixRequest, type RerunRecord } from './rerun.ts';
 import { readCaseDir } from '../../../scripts/caseio.ts';
 
@@ -80,7 +81,12 @@ function sampleFiles(name: string): Record<string, string> | null {
 
 export function createApp(d: AppDeps): express.Express {
   const app = express();
+  app.disable('x-powered-by');
+  const publicHost = (() => { try { return d.cfg.alerts?.publicUrl ? [new URL(d.cfg.alerts.publicUrl).hostname] : []; } catch { return []; } })();
+  app.use(guardRequests(publicHost));
   app.use(express.json({ limit: '2mb' }));
+  // Starting a run, a re-run or a follow-up turn spends model credits.
+  const startLimit = limitRate(10, 60_000);
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 60 } });
 
   const start = (res: Response, files: Record<string, string>, instruction: string, inputName: string, practice: boolean): void => {
@@ -108,13 +114,13 @@ export function createApp(d: AppDeps): express.Express {
     if (!files) { res.status(404).json({ error: 'unknown sample' }); return; }
     res.json({ files });
   });
-  app.post('/api/runs/from-sample/:name', (req, res) => {
+  app.post('/api/runs/from-sample/:name', startLimit, (req, res) => {
     const files = sampleFiles(req.params.name);
     if (!files) { res.status(404).json({ error: 'unknown sample' }); return; }
     start(res, files, String((req.body as { instruction?: string } | undefined)?.instruction ?? ''), `sample: ${req.params.name}`, true);
   });
 
-  app.post('/api/runs', upload.any(), (req, res) => {
+  app.post('/api/runs', startLimit, upload.any(), (req, res) => {
     const files: Record<string, string> = {};
     for (const f of (req.files as Express.Multer.File[] | undefined) ?? []) {
       if (FIELD_TO_FILE[f.fieldname]) files[FIELD_TO_FILE[f.fieldname]!] = f.buffer.toString('utf8');
@@ -226,7 +232,7 @@ export function createApp(d: AppDeps): express.Express {
   });
 
   // ---- Fix and re-run: corrected copies of the files run again as a new run linked to this one ----
-  app.post('/api/runs/:id/rerun', (req, res) => {
+  app.post('/api/runs/:id/rerun', startLimit, (req, res) => {
     const run = d.store.getRun(req.params.id);
     if (!run) throw new HttpError(404, 'run not found');
     if (d.runner.isLive(run.id) || !['completed', 'failed', 'cancelled'].includes(run.status)) throw new HttpError(409, 'Wait for the run to finish before fixing and re-running it.');
@@ -305,7 +311,7 @@ export function createApp(d: AppDeps): express.Express {
     res.json(settingsView());
   });
 
-  app.post('/api/runs/:id/release-reviewed', (req, res) => {
+  app.post('/api/runs/:id/release-reviewed', startLimit, (req, res) => {
     const { line_nos, reason, by } = (req.body ?? {}) as { line_nos?: unknown; reason?: unknown; by?: unknown };
     if (!Array.isArray(line_nos) || !line_nos.every((n) => Number.isSafeInteger(n))) { res.status(400).json({ error: 'line_nos must be a list of line numbers' }); return; }
     if (typeof reason !== 'string' || reason.trim().length < MIN_REASON) { res.status(400).json({ error: `Write a reason of at least ${MIN_REASON} characters.` }); return; }
@@ -338,9 +344,16 @@ export function createApp(d: AppDeps): express.Express {
     app.get(/^\/(?!api\/).*/, (_req, res) => res.sendFile(join(web, 'index.html')));
   }
 
-  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
     void _next;
-    res.status(err instanceof HttpError ? err.status : 409).json({ error: err instanceof Error ? err.message : String(err) });
+    if (err instanceof HttpError) { res.status(err.status).json({ error: err.message }); return; }
+    const e = err as { name?: string; type?: string; message?: string };
+    if (e.name === 'MulterError') { res.status(400).json({ error: `Upload refused: ${e.message ?? 'invalid upload'}.` }); return; }
+    if (e.type === 'entity.parse.failed') { res.status(400).json({ error: 'The request body is not valid JSON.' }); return; }
+    if (e.type === 'entity.too.large') { res.status(413).json({ error: 'The request body is too large.' }); return; }
+    if (isUserFacing(err)) { res.status(409).json({ error: err.message }); return; }
+    console.error(`${req.method} ${req.path} failed:`, err);
+    res.status(500).json({ error: 'Something went wrong on the server. The details are in the server log.' });
   });
   return app;
 }

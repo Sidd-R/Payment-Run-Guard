@@ -48,7 +48,8 @@ export function buildBankFile(a: { batch_id: string; payment_date: string; pract
   const date = ddmmyyyy(a.payment_date);
   const records = [
     ['H', clean(a.batch_id, 30), date, String(a.lines.length), toRupeeString(total), a.account.account, a.account.ifsc, clean(a.account.name, 60), a.practice ? 'TEST' : 'LIVE'],
-    ...a.lines.map((l) => ['D', l.amount_paise >= RTGS_FROM_PAISE ? 'RTGS' : 'NEFT', clean(l.vendor_name, 35) || 'Vendor', l.account, l.ifsc.toUpperCase(),
+    // Digits only for the account and a strict IFSC: the loader already refuses anything else, and this keeps the file safe regardless.
+    ...a.lines.map((l) => ['D', l.amount_paise >= RTGS_FROM_PAISE ? 'RTGS' : 'NEFT', clean(l.vendor_name, 35) || 'Vendor', l.account.replace(/\D/g, ''), l.ifsc.toUpperCase().replace(/[^A-Z0-9]/g, ''),
       toRupeeString(l.amount_paise), date, l.receipt_id, clean(l.invoice_no, 30)]),
   ].map((r) => r.join(','));
   const sha256 = createHash('sha256').update(records.join('\r\n')).digest('hex');

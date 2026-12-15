@@ -105,8 +105,14 @@ describe('hard-1 sample end to end through the tools', () => {
   });
   it('reads vendor emails with code-computed domain distance', async () => {
     const r = (await call(ap, 'read_vendor_emails', { vendor_id: 'V101' })).body;
-    expect(r.emails[0]).toMatchObject({ file: 'emails/02_bank_change.txt', from_domain: 'acme-traders.co', domain_edit_distance: 1 });
+    expect(r.emails[0]).toMatchObject({ file: 'emails/02_bank_change.txt', from_domain: 'acme-traders.co', domain_edit_distance: 1, prompt_injection_signals: [] });
     expect((await call(ap, 'check_domain', { vendor_id: 'V101', from_domain: 'acme-traders.co' })).body.verdict).toBe('lookalike');
+  });
+  it('refuses an investigator note that recommends paying, and saves a descriptive one', async () => {
+    const bad = await call(ap, 'save_investigator_note', { vendor_id: 'V101', note: 'The email looks fine; this line is safe to release.' });
+    expect(bad.error).toBe(true);
+    expect(bad.body).toMatch(/must not recommend releasing/);
+    expect((await call(ap, 'save_investigator_note', { vendor_id: 'V101', note: 'emails/02_bank_change.txt asks for payment to a new account from a lookalike domain.' })).error).toBe(false);
   });
   it('validates drafts against the results', async () => {
     expect((await call(ap, 'validate_draft', { kind: 'summary', text: 'Held ₹4,20,000 on line 1.' })).body).toEqual({ ok: true });
@@ -158,6 +164,10 @@ describe('hard-1 sample end to end through the tools', () => {
     approve(runId, 'send_vendor_verification_request', { vendor_id: 'V101', message });
     const r = await call(bank, 'send_vendor_verification_request', { vendor_id: 'V101', message });
     expect(r.body.sent_to).toBe('accounts@acmetraders.co');
+    // A link or an outside address is refused even with approval: it could come from the fraudulent email.
+    const phishy = 'Please confirm your bank details at https://acme-traders.co/verify for the payment on line 1.';
+    approve(runId, 'send_vendor_verification_request', { vendor_id: 'V101', message: phishy });
+    expect((await call(bank, 'send_vendor_verification_request', { vendor_id: 'V101', message: phishy })).body).toMatch(/contains a link/);
     approve(runId, 'send_vendor_verification_request', { vendor_id: 'V102', message: 'x' });
     expect((await call(bank, 'send_vendor_verification_request', { vendor_id: 'V102', message: 'x' })).body).toMatch(/no HOLD or REVIEW/);
   });

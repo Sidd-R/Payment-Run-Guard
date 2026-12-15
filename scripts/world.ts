@@ -29,6 +29,8 @@ export interface World {
   notes: Map<number, string>;
   /** Lines the advisory pattern score must mark unusual; undefined = not checked. */
   unusual?: Set<number>;
+  /** Email files the prompt-injection check must flag (exact set); undefined = not checked. */
+  emailAlerts?: Set<string>;
 }
 
 export function mulberry32(seed: number): () => number {

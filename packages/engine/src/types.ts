@@ -174,6 +174,14 @@ export interface Bucket {
   amount: number;
 }
 
+/** An email with text aimed at an AI assistant or the reviewer (advisory; never changes an outcome). */
+export interface EmailAlert {
+  file: string;
+  signals: string[];
+  /** Vendors the email concerns. */
+  vendor_ids: string[];
+}
+
 export interface Results {
   batch_id: string;
   payment_date: string;
@@ -182,6 +190,8 @@ export interface Results {
   headline: { release: Bucket; hold: Bucket; review: Bucket };
   /** Notes about the whole run that do not change any outcome (e.g. R9 not checked because no emails were given). */
   run_notes: string[];
+  /** Emails with prompt-injection signals (missing on results saved before this check existed). */
+  email_alerts?: EmailAlert[];
   /** The rule settings the checks ran with (missing on results saved before settings existed: the defaults). */
   settings?: RuleSettings;
 }

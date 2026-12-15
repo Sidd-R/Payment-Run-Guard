@@ -22,4 +22,6 @@ export interface Expected {
   notes: Record<string, string>;
   /** Line numbers the advisory pattern score must mark unusual (exact set; checked only when present). */
   unusual?: number[];
+  /** Email files the prompt-injection check must flag (exact set; checked only when present). */
+  email_alerts?: string[];
 }

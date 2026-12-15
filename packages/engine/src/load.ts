@@ -91,6 +91,22 @@ function amount(file: string, row: number, text: string, issues: Issue[]): numbe
   return paise;
 }
 
+/**
+ * Bank details are written into the bank file, so only digits (with optional spaces or hyphens between
+ * them) and a well-formed IFSC are accepted: a comma, quote or line break could add a payment record.
+ */
+function bankDetails(file: string, row: number, v: Row, issues: Issue[]): void {
+  const acct = v.bank_account ?? '';
+  const digits = acct.replace(/\D/g, '').length;
+  if (acct && (!/^\d[\d -]*\d$/.test(acct) || digits < 9 || digits > 18)) {
+    issues.push({ file, row, column: 'bank_account', message: `"${acct}" is not a bank account number: 9 to 18 digits, optionally grouped with spaces or hyphens` });
+  }
+  const ifsc = (v.ifsc ?? '').toUpperCase();
+  if (ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) {
+    issues.push({ file, row, column: 'ifsc', message: `"${v.ifsc}" is not an IFSC: 4 letters, a zero, then 6 letters or digits (like ABCD0123456)` });
+  }
+}
+
 function date(file: string, row: number, column: string, text: string, issues: Issue[]): void {
   if (!isDate(text)) issues.push({ file, row, column, message: `"${text}" is not a date in YYYY-MM-DD form` });
 }
@@ -107,6 +123,7 @@ function loadBatch(text: string | undefined, issues: Issue[]): PaymentLine[] {
     else if (seen.has(lineNo)) issues.push({ file: f, row, column: 'line_no', message: `${lineNo} repeats row ${seen.get(lineNo)}` });
     else seen.set(lineNo, row);
     if (v.invoice_date) date(f, row, 'invoice_date', v.invoice_date, issues);
+    bankDetails(f, row, v, issues);
     return {
       row, line_no: lineNo, vendor_id: v.vendor_id ?? '', vendor_name: v.vendor_name ?? '',
       invoice_no: v.invoice_no ?? '', invoice_date: v.invoice_date ?? '',
@@ -147,6 +164,7 @@ function loadVendors(text: string | undefined, issues: Issue[]): Vendor[] {
     if (id && seen.has(id)) issues.push({ file: f, row, column: 'vendor_id', message: `${id} repeats row ${seen.get(id)}` });
     else seen.set(id, row);
     if (v.bank_changed_on) date(f, row, 'bank_changed_on', v.bank_changed_on, issues);
+    bankDetails(f, row, v, issues);
     const cb = (v.callback_verified ?? '').toLowerCase();
     if (v.callback_verified && cb !== 'true' && cb !== 'false') issues.push({ file: f, row, column: 'callback_verified', message: `must be true or false, got "${v.callback_verified}"` });
     const status = (v.status ?? '').toLowerCase() as VendorStatus;

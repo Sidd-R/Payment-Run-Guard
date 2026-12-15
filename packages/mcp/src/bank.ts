@@ -1,7 +1,7 @@
 /** bank-mock: the consequential tools. Both require a matching approved approval row. */
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { formatInr, normInvoice, validateDraft } from '@prg/engine';
+import { formatInr, normInvoice, validateDraft, verificationMessageProblem } from '@prg/engine';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { fail, text, type McpEndpointDef, type McpToolDef } from './http.ts';
 import type { RunRow } from './db.ts';
@@ -91,7 +91,7 @@ export function bankEndpoint(rc: RunContext, rail: PayoutRail = mockRail): BankE
 
   const verify: McpToolDef = {
     name: 'send_vendor_verification_request',
-    description: "Send a verification request to a held or reviewed vendor through the mock outbox, addressed to the vendor master's email domain (never to the sender of a suspicious email). Requires human approval. The message must pass validate_draft.",
+    description: "Send a verification request to a held or reviewed vendor through the mock outbox, addressed to the vendor master's email domain (never to the sender of a suspicious email). Requires human approval. The message must pass validate_draft, and must not contain links or email addresses other than the vendor's own domain.",
     inputSchema: { vendor_id: z.string(), message: z.string().min(1).max(4000) },
     annotations: { readOnlyHint: false, destructiveHint: true },
     handler: guard(async (a, ctx) => {
@@ -104,6 +104,8 @@ export function bankEndpoint(rc: RunContext, rail: PayoutRail = mockRail): BankE
       }
       const v = rc.load(run.id).ds.vendors.find((x) => x.vendor_id === vid);
       if (!v) return fail(`Refused: vendor ${vid} is not in the vendor master, so there is no trusted address to write to.`);
+      const content = verificationMessageProblem(message, v.email_domain);
+      if (content) return fail(content);
       const check = validateDraft(message, results);
       if (!check.ok) return fail(`Refused: the message contains figures not in the results: ${check.unknown.join(', ')}.`);
       const approvalId = rc.store.consumeApproval(run.id, 'send_vendor_verification_request', { vendor_id: vid, message });

@@ -26,5 +26,9 @@ export function diff(r: Results, e: Expected): string[] {
     const got = r.lines.filter((l) => l.anomaly?.unusual).map((l) => l.line_no);
     if (got.join(',') !== e.unusual.join(',')) out.push(`unusual lines: expected [${e.unusual.join(',')}], got [${got.join(',')}]`);
   }
+  if (e.email_alerts) {
+    const got = (r.email_alerts ?? []).map((a) => a.file).sort();
+    if (got.join(',') !== [...e.email_alerts].sort().join(',')) out.push(`email alerts: expected [${e.email_alerts.join(',')}], got [${got.join(',')}]`);
+  }
   return out;
 }

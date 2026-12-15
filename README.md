@@ -19,7 +19,7 @@ Upload four files: `payment_batch.csv` (the lines to pay), `batch_control.json` 
 ## Test set and rubric (for judges)
 
 - **Build a new case:** [`docs/RUBRIC.md`](docs/RUBRIC.md) covers the input format, a step-by-step recipe, how to work out the answer by hand, what counts as correct, and 8 hard-case types.
-- **Test set:** 14 cases in [`tests/cases/`](tests/cases), one folder each with its inputs and expected answer (`expected.json`). They cover every rule, its boundaries, a ₹1 stop and combined hard cases. One command runs them all and prints the score: `npm run eval` (rules engine) or `npm run eval:agent` (full agent through TrueForge).
+- **Test set:** 16 cases in [`tests/cases/`](tests/cases), one folder each with its inputs and expected answer (`expected.json`). They cover every rule, its boundaries, a ₹1 stop, combined hard cases and a prompt-injection email. One command runs them all and prints the score: `npm run eval` (rules engine) or `npm run eval:agent` (full agent through TrueForge).
 - **Run your case:** open http://127.0.0.1:8795, upload the four files (and any emails), keep the prefilled instruction, press **Start run**, then approve or reject in the approval card.
 
 ## Setup (clean clone, Node 22.14+)
@@ -43,7 +43,7 @@ Open **http://127.0.0.1:8795**, choose **Load sample → hard-1**, and press **S
 
 | Command | What it does |
 |---|---|
-| `npm run gen` | Rebuilds the 15 test cases in `tests/cases/` and the 4 samples in `samples/` (normal, unusual, hard-1, hard-2) from a clean base plus named fault injections. Expected answers come from the faults, not from the engine. |
+| `npm run gen` | Rebuilds the 16 test cases in `tests/cases/` and the 4 samples in `samples/` (normal, unusual, hard-1, hard-2) from a clean base plus named fault injections. Expected answers come from the faults, not from the engine. |
 | `npm run eval` | Runs the deterministic engine on every case; prints per-case diffs and `score: X/N`. |
 | `npm run eval:agent [case …]` | Runs cases end to end through TrueForge with approvals auto-approved (test-only constructor option; impossible to enable from the UI or API). Checks outcomes, paid lines, a validated summary and the ask-user on C1; prints score, tokens and cost. Stop `npm start` first: both use the MCP port. |
 | `npm run validate` | Typecheck, lint, web build, unit tests, integration tests and `eval`. |
@@ -52,7 +52,7 @@ Open **http://127.0.0.1:8795**, choose **Load sample → hard-1**, and press **S
 
 | Check | Result |
 |---|---|
-| `npm run eval` (engine, 14 cases) | 14/14 |
+| `npm run eval` (engine, 16 cases) | 16/16 |
 | `npm run eval:agent` (end to end through TrueForge, 14 cases) | 14/14 |
 | Tokens per run | 31k (C1 stop) to 108k (hard-combo: 4 parallel investigators, 2 approvals); 823k for all 14, about 59k a run, ~80% served from the prompt cache |
 | Time per run | 7 s (C1 stop) to 30 s (hard-combo) |
