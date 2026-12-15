@@ -458,6 +458,13 @@ describe('large inputs', () => {
     expect(r8.refs).toHaveLength(11);
     expect(r8.reason).toContain('12 past payments');
   });
+  it('refuses a cell longer than 200 characters with its row and column', () => {
+    const fx = { ...base(), lines: [line(1, 'V1', `A-${'9'.repeat(300)}`, '1000.00')] };
+    let err: unknown;
+    try { run(fx); } catch (e) { err = e; }
+    expect(err).toBeInstanceOf(ValidationError);
+    expect((err as ValidationError).issues).toContainEqual({ file: 'payment_batch.csv', row: 2, column: 'invoice_no', message: 'is 302 characters long; the limit is 200' });
+  });
   it('charts the latest 100 past payments and keeps the full count', () => {
     const history = Array.from({ length: 150 }, (_, i) => hist('V1', `OLD-${i}`, '100.00', `2026-0${1 + Math.floor(i / 30)}-${String(1 + (i % 28)).padStart(2, '0')}`));
     const p = run({ ...base(), history }).lines.find((x) => x.line_no === 1)!.amount_profile!;

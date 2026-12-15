@@ -6,7 +6,7 @@ Built for the TrueFoundry Forge-a-thon finale (Techfest, IIT Bombay). The agent 
 
 ## Input card
 
-Upload four files: `payment_batch.csv` (the lines to pay), `batch_control.json` (batch id, payment date and control total in INR), `vendor_master.csv` (each vendor's GSTIN, email domain, bank account, IFSC, last bank change, callback status and status) and `payment_history.csv` (past payments with UTRs). Optionally add vendor emails as `emails/*.txt` or `emails.zip`. Limits: 200 batch lines, 300 vendors, 2,000 history rows, 50 emails; amounts in rupees with 2 decimals, dates as `YYYY-MM-DD`. The run stops if the batch does not add up to the control total. It holds duplicates, bank mismatches, recent unverified bank changes, invalid GSTINs, inactive or unknown vendors and lookalike-domain emails, and flags possible duplicates and unusual amounts for review. Field list, rules and how to build a test case by hand: [`docs/RUBRIC.md`](docs/RUBRIC.md).
+Upload four files: `payment_batch.csv` (the lines to pay), `batch_control.json` (batch id, payment date and control total in INR), `vendor_master.csv` (each vendor's GSTIN, email domain, bank account, IFSC, last bank change, callback status and status) and `payment_history.csv` (past payments with UTRs). Optionally add vendor emails as `emails/*.txt` or `emails.zip`. Limits: 200 batch lines, 300 vendors, 2,000 history rows, 50 emails, 200 characters per cell; amounts in rupees with 2 decimals, dates as `YYYY-MM-DD`. The run stops if the batch does not add up to the control total. It holds duplicates, bank mismatches, recent unverified bank changes, invalid GSTINs, inactive or unknown vendors and lookalike-domain emails, and flags possible duplicates and unusual amounts for review. Field list, rules and how to build a test case by hand: [`docs/RUBRIC.md`](docs/RUBRIC.md).
 
 **Three sample inputs** (each folder holds the four files, its emails and an `expected.json` answer; all three are also in the app's **Load sample** menu):
 
@@ -53,10 +53,11 @@ Open **http://127.0.0.1:8795**, choose **Load sample → hard-1**, and press **S
 | Check | Result |
 |---|---|
 | `npm run eval` (engine, 16 cases) | 16/16 |
-| `npm run eval:agent` (end to end through TrueForge, 14 cases) | 14/14 |
-| Tokens per run | 31k (C1 stop) to 108k (hard-combo: 4 parallel investigators, 2 approvals); 823k for all 14, about 59k a run, ~80% served from the prompt cache |
-| Time per run | 7 s (C1 stop) to 30 s (hard-combo) |
-| Cost per run | $0.001 to $0.005; $0.040 for all 14 (our estimate). The gateway billed $0.060 for those runs plus a few setup runs; our estimate is about 8% low because TrueForge does not report cache-write tokens. The gateway's **Metrics** page is the billed figure. |
+| `npm run eval:agent` (end to end through TrueForge, 16 cases) | 16/16 |
+| Tokens per run | 40k (C1 stop) to 109k (hard-combo: 4 parallel investigators, 2 approvals); 877k for all 16, about 55k a run, ~80% served from the prompt cache |
+| Time per run | 8 s (C1 stop) to 30 s (hard-combo) |
+| Cost per run | $0.002 to $0.005; $0.042 for all 16 (our estimate, 16 Dec). On 14 Dec the gateway billed $0.060 for the 14 cases then plus a few setup runs; our estimate is about 8% low because TrueForge does not report cache-write tokens. The gateway's **Metrics** page is the billed figure. |
+| Batch at every input limit | 200 lines, 300 vendors, 2,000 history rows, 50 emails: 161 released, 36 held, 10 investigators, 5 verification requests, in 2 min for $0.036. Results are paged so no tool result passes TrueForge's 24,000-character limit. |
 | Fallback | With the primary failing at the gateway, the run moved to `truefoundry/claude-sonnet-5-5` in a fresh session and passed. |
 
 Earlier, on Meta Muse (`muse/muse-spark-1-3-contributor`, 10 Dec): 14/14, 15–84 s per run.

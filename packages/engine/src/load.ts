@@ -16,6 +16,9 @@ export const HEADERS = {
 } as const;
 
 export const LIMITS = { batch: 200, vendors: 300, history: 2000, emails: 50 };
+/** Longest CSV cell, batch id and email file name: a huge value would be repeated in every reason that quotes it. */
+export const MAX_CELL = 200;
+export const MAX_EMAIL_NAME = 120;
 
 export interface Issue {
   file: string;
@@ -69,7 +72,11 @@ function table(file: string, text: string | undefined, header: readonly string[]
       issues.push({ file, row: r.row, message: `has ${r.cells.length} cells, expected ${got.length}` });
     }
     const v: Row = {};
-    got.forEach((h, i) => { v[h] = (r.cells[i] ?? '').trim(); });
+    got.forEach((h, i) => {
+      const cell = (r.cells[i] ?? '').trim();
+      if (cell.length > MAX_CELL) issues.push({ file, row: r.row, column: h, message: `is ${cell.length} characters long; the limit is ${MAX_CELL}` });
+      v[h] = cell.slice(0, MAX_CELL);
+    });
     return { row: r.row, v };
   });
 }
@@ -145,6 +152,7 @@ function loadControl(text: string | undefined, issues: Issue[]): BatchControl {
   out.batch_id = str('batch_id');
   out.payment_date = str('payment_date');
   if (!out.batch_id) issues.push({ file: f, column: 'batch_id', message: 'is missing' });
+  if (out.batch_id.length > MAX_CELL) { issues.push({ file: f, column: 'batch_id', message: `is ${out.batch_id.length} characters long; the limit is ${MAX_CELL}` }); out.batch_id = out.batch_id.slice(0, MAX_CELL); }
   if (!isDate(out.payment_date)) issues.push({ file: f, column: 'payment_date', message: `"${out.payment_date}" is not a date in YYYY-MM-DD form` });
   const total = parseAmount(str('control_total'));
   if (total === null) issues.push({ file: f, column: 'control_total', message: `"${str('control_total')}" is not an amount with at most 2 decimals` });
@@ -227,6 +235,7 @@ export function loadInputs(files: Record<string, string>): Dataset {
   const history = loadHistory(files[FILES.history], issues);
   const emailNames = Object.keys(files).filter((k) => k.startsWith('emails/')).sort();
   if (emailNames.length > LIMITS.emails) issues.push({ file: 'emails/', message: `has ${emailNames.length} files; the limit is ${LIMITS.emails}` });
+  for (const n of emailNames) if (n.length > MAX_EMAIL_NAME) issues.push({ file: `${n.slice(0, 40)}…`, message: `file name is ${n.length} characters long; the limit is ${MAX_EMAIL_NAME}` });
   const emails = emailNames
     .map((name) => parseEmail(name, files[name] ?? '', issues))
     .filter((e): e is Email => e !== null);

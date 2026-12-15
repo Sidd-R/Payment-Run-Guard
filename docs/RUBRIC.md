@@ -4,7 +4,7 @@ Use this to build a new case in about 10 minutes **without running our code**, a
 
 ## 1. Input format (fields and size limits)
 
-All files are UTF-8. CSV headers must use exactly these names (column order does not matter). Amounts are rupees with at most 2 decimals, no `₹` sign and no commas (for example `420000.00`). Dates are `YYYY-MM-DD`.
+All files are UTF-8. CSV headers must use exactly these names (column order does not matter). Amounts are rupees with at most 2 decimals, no `₹` sign and no commas (for example `420000.00`). Dates are `YYYY-MM-DD`. No CSV cell (and no `batch_id`) may be longer than 200 characters, and no email file name longer than 120.
 
 | File | Required | Columns / content | Limits |
 |---|---|---|---|
