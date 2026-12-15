@@ -444,3 +444,25 @@ describe('chart data', () => {
   });
 });
 
+
+// ---------- size limits ----------
+describe('large inputs', () => {
+  it('keeps at most 3 hits of one rule per line, notes the rest, and keeps the outcome', () => {
+    const history = Array.from({ length: 12 }, (_, i) => hist('V1', 'A-100', '100.00', '2026-11-01', `UTR${i}`));
+    const r = run({ ...base(), lines: [line(1, 'V1', 'A-100', '1000.00'), line(2, 'V2', 'B-200', '2000.00')], history });
+    const l = r.lines.find((x) => x.line_no === 1)!;
+    expect(l.outcome).toBe('HOLD');
+    expect(l.hits.filter((h) => h.code === 'R1')).toHaveLength(3);
+    expect(l.notes).toContain('R1 matched 12 times on this line; the first 3 are shown.');
+    const r8 = l.hits.find((h) => h.code === 'R8')!;
+    expect(r8.refs).toHaveLength(11);
+    expect(r8.reason).toContain('12 past payments');
+  });
+  it('charts the latest 100 past payments and keeps the full count', () => {
+    const history = Array.from({ length: 150 }, (_, i) => hist('V1', `OLD-${i}`, '100.00', `2026-0${1 + Math.floor(i / 30)}-${String(1 + (i % 28)).padStart(2, '0')}`));
+    const p = run({ ...base(), history }).lines.find((x) => x.line_no === 1)!.amount_profile!;
+    expect(p.history).toHaveLength(100);
+    expect(p.history_count).toBe(150);
+    expect(p.median).toBe(10000);
+  });
+});

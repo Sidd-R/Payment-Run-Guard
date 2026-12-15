@@ -67,7 +67,7 @@ describe('MCP server', () => {
   });
   it('lists the tools', async () => {
     const ap = await client('ap-mcp');
-    expect((await ap.listTools()).tools.map((t) => t.name).sort()).toEqual(['check_domain', 'load_inputs', 'read_vendor_emails', 'run_checks', 'save_investigator_note', 'validate_draft']);
+    expect((await ap.listTools()).tools.map((t) => t.name).sort()).toEqual(['check_domain', 'get_flagged_lines', 'load_inputs', 'read_vendor_emails', 'run_checks', 'save_investigator_note', 'validate_draft']);
     const bank = await client('bank-mock');
     expect((await bank.listTools()).tools.map((t) => t.name).sort()).toEqual(['release_payment_batch', 'send_vendor_verification_request']);
   });
@@ -314,8 +314,7 @@ describe('the same invoice in two runs', () => {
   });
   it('reports unusual lines to the agent without making them unreleasable', async () => {
     const checks = await (await open(readCaseDir(join(ROOT, 'samples', 'unusual')))).check();
-    expect(checks.unusual_lines.map((l: any) => l.line_no)).toEqual([2, 7, 11]);
-    expect(checks.flagged_lines).toEqual([]);
+    expect(checks.flagged_lines.map((l: any) => [l.line_no, l.outcome, l.pattern.score >= 50])).toEqual([[2, 'RELEASE', true], [7, 'RELEASE', true], [11, 'RELEASE', true]]);
     expect(checks.releasable_line_nos).toHaveLength(12);
   });
 });

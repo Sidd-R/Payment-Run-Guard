@@ -13,7 +13,8 @@ const MARK: Record<string, string> = { HOLD: 'bg-hold', REVIEW: 'bg-review', STO
 export function AmountChart({ p, outcome }: { p: AmountProfile; outcome: Outcome }) {
   const max = Math.max(p.amount, p.r8_limit ?? 0, p.usual?.high ?? 0, ...p.history.map((h) => h.amount)) * 1.08 || 1;
   const x = (v: number): string => `${Math.min(100, Math.max(0, (v / max) * 100))}%`;
-  const label = `${p.history.length} past payment${p.history.length === 1 ? '' : 's'}, median ${whole(p.median)}`;
+  const count = p.history_count ?? p.history.length;
+  const label = `${count} past payment${count === 1 ? '' : 's'}${count > p.history.length ? ` (latest ${p.history.length} shown)` : ''}, median ${whole(p.median)}`;
   return (
     <figure className="mt-2 rounded-md border bg-card px-2.5 pt-2 pb-1.5 text-xs" aria-label={`Amount ${formatInr(p.amount)} against ${label}`}>
       <div className="relative mx-1.5 h-9" aria-hidden>

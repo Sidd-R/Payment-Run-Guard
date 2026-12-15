@@ -7,6 +7,7 @@ import { fail, text, type McpEndpointDef, type McpToolDef } from './http.ts';
 import type { RunRow } from './db.ts';
 import type { RunContext } from './context.ts';
 import { mockRail, type PayoutRail } from './rails.ts';
+import { PAGE_CHARS } from './view.ts';
 
 const id = (prefix: string): string => `${prefix}-${randomBytes(4).toString('hex').toUpperCase()}`;
 
@@ -78,7 +79,12 @@ export function bankEndpoint(rc: RunContext, rail: PayoutRail = mockRail): BankE
     const paidRows = receipts.filter((r) => r.paid);
     const total = paidRows.reduce((s, r) => s + (byNo.get(r.line_no)?.amount ?? 0), 0);
     const notPaid = receipts.filter((r) => !r.paid).map((r) => r.line_no);
-    return text({ rail: rail.name, released: paidRows.length, total: formatInr(total), ...(notPaid.length ? { not_paid_lines: notPaid } : {}), receipts });
+    // A large batch gets one short line per receipt, so the result stays under TrueForge's tool-response limit.
+    const compact = JSON.stringify(receipts).length > PAGE_CHARS;
+    const shown = compact
+      ? receipts.map((r) => `line ${r.line_no}: ${r.paid ? `${r.receipt_id ?? ''} ` : 'not paid '}${r.status}${r.utr ? ` UTR ${r.utr}` : ''}${!r.paid && r.detail ? ` (${r.detail.slice(0, 120)})` : ''}`)
+      : receipts;
+    return text({ rail: rail.name, released: paidRows.length, total: formatInr(total), ...(notPaid.length ? { not_paid_lines: notPaid } : {}), receipts: shown });
   }
 
   const release: McpToolDef = {

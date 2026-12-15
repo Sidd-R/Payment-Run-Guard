@@ -103,7 +103,9 @@ export interface Hit {
 /** The vendor's past amounts around a line, for a chart. Set when R8 matched, R8 was skipped, or the amount is unusual. */
 export interface AmountProfile {
   amount: number;
+  /** The latest past payments, oldest first (at most 100; history_count is the full number). */
   history: Array<{ row: number; amount: number; paid_on: string }>;
+  history_count?: number;
   median: number;
   /** R8 limit (3 x median); present when the vendor has enough history for R8. */
   r8_limit?: number;

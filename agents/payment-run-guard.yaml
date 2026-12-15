@@ -12,8 +12,8 @@ manifest:
   instructions: |
     You are Payment Run Guard, an accounts-payable control agent.
 
-    Tools: server ap-mcp (load_inputs, run_checks, read_vendor_emails, check_domain,
-    validate_draft, save_investigator_note) and server bank-mock
+    Tools: server ap-mcp (load_inputs, run_checks, get_flagged_lines, read_vendor_emails,
+    check_domain, validate_draft, save_investigator_note) and server bank-mock
     (release_payment_batch, send_vendor_verification_request) are already loaded:
     call them directly and never call list_tools on them. The bank-mock tools pause
     for human approval in TrueForge.

@@ -1,6 +1,6 @@
 import { ANOMALY, fit, scoreLine } from './anomaly.ts';
 import { checkGstin, gstinCheckChar } from './gstin.ts';
-import { emailAlertNote, emailAlerts } from './injection.ts';
+import { emailAlertNotes, emailAlerts } from './injection.ts';
 import { FILES } from './load.ts';
 import { maskAccount } from './mask.ts';
 import { formatInr } from './money.ts';
@@ -221,16 +221,31 @@ function lineHits(l: PaymentLine, ds: Dataset, firstSeen: Map<string, PaymentLin
     const median = formatInr(Math.round(m2 / 2));
     if (past.length >= s.r8MinHistory && over) {
       hits.push(review('R8', `Amount ${formatInr(l.amount)} is more than ${s.r8Multiple} times the median ${median} of the vendor's ${past.length} past payments.`,
-        [bref(l, 'amount'), ...past.map((h) => href(h, 'amount'))]));
+        [bref(l, 'amount'), ...past.slice(0, MAX_HISTORY_REFS).map((h) => href(h, 'amount'))]));
     } else if (past.length < s.r8MinHistory && over && !s.off.includes('R8')) {
       notes.push(`R8 not applied: amount ${formatInr(l.amount)} is more than ${s.r8Multiple} times the median ${median}, but the vendor has only ${past.length} past payments (R8 needs at least ${s.r8MinHistory}).`);
     }
   }
-  return { hits: all, notes };
+  return { hits: capRepeats(all, notes), notes };
+}
+
+/** The outcome needs one hit; a line keeps at most this many of one rule, so a pathological file cannot balloon the results. */
+export const MAX_HITS_PER_CODE = 3;
+/** R8 cites the line and at most this many of the vendor's history rows (its reason gives the full count). */
+export const MAX_HISTORY_REFS = 10;
+
+function capRepeats(hits: Hit[], notes: string[]): Hit[] {
+  const seen = new Map<RuleCode, number>();
+  const kept = hits.filter((h) => { const n = (seen.get(h.code) ?? 0) + 1; seen.set(h.code, n); return n <= MAX_HITS_PER_CODE; });
+  for (const [code, n] of seen) if (n > MAX_HITS_PER_CODE) notes.push(`${code} matched ${n} times on this line; the first ${MAX_HITS_PER_CODE} are shown.`);
+  return kept;
 }
 
 /** Shown when no vendor emails were uploaded, so the reviewer knows R9 did not run. */
 export const NO_EMAILS_NOTE = 'No vendor emails were provided, so R9 (lookalike-domain email) was not checked. All other checks ran as normal.';
+
+/** The chart shows at most this many of a vendor's latest payments (the median uses all of them). */
+const CHART_POINTS = 100;
 
 /** Past amounts for the chart beside R8 and the pattern score. Only built for lines that need it. */
 function amountProfile(l: PaymentLine, ds: Dataset, hits: Hit[], notes: string[], unusualAmount: boolean, s: RuleSettings): AmountProfile | undefined {
@@ -243,7 +258,8 @@ function amountProfile(l: PaymentLine, ds: Dataset, hits: Hit[], notes: string[]
   const range = scored.length >= ANOMALY.minHistory ? fit(l.amount, scored, ANOMALY.minAmountSpread) : null;
   return {
     amount: l.amount,
-    history: past.map((h) => ({ row: h.row, amount: h.amount, paid_on: h.paid_on })).sort((a, b) => a.paid_on.localeCompare(b.paid_on)),
+    history: past.map((h) => ({ row: h.row, amount: h.amount, paid_on: h.paid_on })).sort((a, b) => a.paid_on.localeCompare(b.paid_on)).slice(-CHART_POINTS),
+    history_count: past.length,
     median: m2 / 2,
     ...(past.length >= s.r8MinHistory && !s.off.includes('R8') ? { r8_limit: Math.round((s.r8Multiple * m2) / 2) } : {}),
     ...(range ? { usual: { low: range.low, high: range.high } } : {}),
@@ -311,7 +327,7 @@ export function runChecks(ds: Dataset, paid: PriorPayment[] = [], settings: Rule
     run_notes: stop ? [] : [
       ...(ds.emails.length === 0 && !settings.off.includes('R9') ? [NO_EMAILS_NOTE] : []),
       ...(settings.off.length ? [`${settings.off.join(', ')} ${settings.off.length === 1 ? 'is' : 'are'} turned off in Rule settings, so ${settings.off.length === 1 ? 'it was' : 'they were'} not checked.`] : []),
-      ...alerts.map(emailAlertNote),
+      ...emailAlertNotes(alerts),
     ],
     email_alerts: stop ? [] : alerts,
     settings,

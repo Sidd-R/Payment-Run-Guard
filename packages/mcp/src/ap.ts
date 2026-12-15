@@ -1,45 +1,16 @@
 /** ap-mcp: load, check, read emails, check domains, validate drafts, record investigator notes. */
 import { z } from 'zod';
 import {
-  formatInr, formatIssue, injectionSignals, levenshtein, maskAccountsInText, noteProblem, runChecks, validateDraft, ValidationError,
-  vendorEmails, type Results, type SourceRef,
+  formatIssue, injectionSignals, levenshtein, maskAccountsInText, noteProblem, runChecks, validateDraft, ValidationError, vendorEmails,
 } from '@prg/engine';
 import { fail, text, type McpEndpointDef, type McpToolDef } from './http.ts';
 import type { RunContext } from './context.ts';
+import { linesPage, page, resultsView } from './view.ts';
 
-export const refText = (r: SourceRef): string => `${r.file}${r.row === undefined ? '' : `:${r.row}`}${r.column ? `#${r.column}` : ''}`;
+export { refText, resultsView } from './view.ts';
 
-/** Compact, model-facing view of the results: detail for flagged lines, a list for clean ones. */
-export function resultsView(r: Results, datasetId: string): unknown {
-  const flagged = r.lines.filter((l) => l.outcome === 'HOLD' || l.outcome === 'REVIEW' || l.notes.length);
-  return {
-    dataset_id: datasetId,
-    batch_id: r.batch_id,
-    payment_date: r.payment_date,
-    stop: r.stop && {
-      code: 'C1', reason: r.stop.reason, batch_total: formatInr(r.stop.batch_total), control_total: formatInr(r.stop.control_total),
-      difference: formatInr(r.stop.difference), refs: r.stop.refs.map(refText),
-    },
-    headline: {
-      release: `${r.headline.release.count} lines · ${formatInr(r.headline.release.amount)}`,
-      hold: `${r.headline.hold.count} lines · ${formatInr(r.headline.hold.amount)} protected`,
-      review: `${r.headline.review.count} lines · ${formatInr(r.headline.review.amount)}`,
-    },
-    flagged_lines: r.stop ? [] : flagged.map((l) => ({
-      line_no: l.line_no, vendor_id: l.vendor_id, vendor_name: l.vendor_name, invoice_no: l.invoice_no, amount: formatInr(l.amount),
-      outcome: l.outcome, codes: l.codes, source: refText({ file: 'payment_batch.csv', row: l.row }),
-      reasons: l.hits.map((h) => ({ code: h.code, reason: h.reason, refs: h.refs.map(refText) })), notes: l.notes,
-    })),
-    run_notes: r.run_notes ?? [],
-    releasable_line_nos: r.stop ? [] : r.lines.filter((l) => l.outcome === 'RELEASE').map((l) => l.line_no),
-    unusual_lines: r.stop ? [] : r.lines.filter((l) => l.anomaly?.unusual).map((l) => ({
-      line_no: l.line_no, vendor_id: l.vendor_id, vendor_name: l.vendor_name, outcome: l.outcome, score: l.anomaly?.score,
-      reasons: l.anomaly?.signals.map((s) => s.reason), source: refText({ file: 'payment_batch.csv', row: l.row }),
-    })),
-    // A line held only because it was already released (R10) has nothing to look for in emails.
-    vendors_to_investigate: r.stop ? [] : [...new Set(r.lines.filter((l) => (l.outcome === 'HOLD' || l.outcome === 'REVIEW') && l.codes.some((c) => c !== 'R10')).map((l) => l.vendor_id))],
-  };
-}
+/** load_inputs lists at most this many problems; the app shows them all. */
+const MAX_ISSUES = 40;
 
 export function apEndpoint(rc: RunContext): McpEndpointDef {
   const guard = (fn: McpToolDef['handler']): McpToolDef['handler'] => async (args, ctx) => {
@@ -57,14 +28,17 @@ export function apEndpoint(rc: RunContext): McpEndpointDef {
           const { id, ds } = rc.load(run.id);
           return text({ dataset_id: id, batch_id: ds.control.batch_id, payment_date: ds.control.payment_date, rows: { payment_batch: ds.batch.length, vendor_master: ds.vendors.length, payment_history: ds.history.length, emails: ds.emails.length } });
         } catch (err) {
-          if (err instanceof ValidationError) return fail(`Input validation failed. Nothing was checked or released. Problems:\n${err.issues.map((i) => `- ${formatIssue(i)}`).join('\n')}`);
+          if (err instanceof ValidationError) {
+            const more = err.issues.length - MAX_ISSUES;
+            return fail(`Input validation failed. Nothing was checked or released. Problems${more > 0 ? ` (the first ${MAX_ISSUES} of ${err.issues.length})` : ''}:\n${err.issues.slice(0, MAX_ISSUES).map((i) => `- ${formatIssue(i).slice(0, 300)}`).join('\n')}${more > 0 ? `\n- and ${more} more problems, all listed in the app.` : ''}`);
+          }
           throw err;
         }
       }),
     },
     {
       name: 'run_checks',
-      description: 'Apply the payment controls (C1, R1-R10) to the loaded dataset in code. Returns the results table: headline, flagged lines with codes, one-sentence reasons and file:row#column source refs, releasable line numbers, vendors to investigate, and unusual_lines (an advisory pattern score that never changes an outcome). These outcomes are final; never change them.',
+      description: 'Apply the payment controls (C1, R1-R10) to the loaded dataset in code. Returns the headline, run notes, releasable line numbers, vendors to investigate, and the first page of flagged_lines (HOLD and REVIEW lines with codes, one-sentence reasons and file:row#column source refs, plus lines with notes or an advisory pattern score). If next_offset is not null, get the rest with get_flagged_lines. These outcomes are final; never change them.',
       inputSchema: { dataset_id: z.string() },
       annotations: { readOnlyHint: true },
       handler: guard(async (a, ctx) => {
@@ -73,13 +47,25 @@ export function apEndpoint(rc: RunContext): McpEndpointDef {
         if (a.dataset_id !== id) return fail(`Unknown dataset_id ${String(a.dataset_id)}; this run's dataset is ${id}.`);
         const results = runChecks(ds, rc.store.priorPayments(run.id), rc.settings(run));
         rc.store.saveResults(run.id, results);
-        return text(resultsView(results, id));
+        return text(resultsView(results, ds, id));
+      }),
+    },
+    {
+      name: 'get_flagged_lines',
+      description: 'The next page of flagged_lines from the latest run_checks result (does not re-run the checks). Call it with the next_offset you were given, one page at a time, until next_offset is null.',
+      inputSchema: { dataset_id: z.string(), offset: z.number().int().min(0) },
+      annotations: { readOnlyHint: true },
+      handler: guard(async (a, ctx) => {
+        const run = rc.run(ctx);
+        const { id } = rc.load(run.id);
+        if (a.dataset_id !== id) return fail(`Unknown dataset_id ${String(a.dataset_id)}; this run's dataset is ${id}.`);
+        return text(linesPage(rc.results(run.id), Number(a.offset)));
       }),
     },
     {
       name: 'read_vendor_emails',
-      description: 'Read the uploaded emails that concern one vendor: those that mention it (id, name or invoice number) or come from a domain at most 2 edits from its master email domain. Includes the code-computed domain distance. Account numbers in email bodies are masked to their last 4 digits.',
-      inputSchema: { vendor_id: z.string() },
+      description: 'Read the uploaded emails that concern one vendor: those that mention it (id, name or invoice number) or come from a domain at most 2 edits from its master email domain. Includes the code-computed domain distance; lookalike senders and emails with prompt_injection_signals come first. Account numbers in email bodies are masked to their last 4 digits. Long bodies are cut. If next_offset is not null, call again with offset set to it.',
+      inputSchema: { vendor_id: z.string(), offset: z.number().int().min(0).optional() },
       annotations: { readOnlyHint: true },
       handler: guard(async (a, ctx) => {
         const run = rc.run(ctx);
@@ -87,13 +73,20 @@ export function apEndpoint(rc: RunContext): McpEndpointDef {
         const vid = String(a.vendor_id);
         const v = ds.vendors.find((x) => x.vendor_id === vid);
         const lines = ds.batch.filter((l) => l.vendor_id === vid);
-        const emails = vendorEmails(ds, vid, rc.settings(run).r9MaxDistance).map(({ email: e, distance }) => ({
-          file: e.file, from: e.from, from_domain: e.from_domain, date: e.date, subject: e.subject, body: maskAccountsInText(e.body.slice(0, 4000)),
+        const found = vendorEmails(ds, vid, rc.settings(run).r9MaxDistance);
+        // Many emails: shorter bodies, so a page holds several.
+        const bodyMax = found.length > 3 ? 1500 : 4000;
+        const emails = found.map(({ email: e, distance }) => ({
+          file: e.file, from: e.from.slice(0, 200), from_domain: e.from_domain, date: e.date.slice(0, 100), subject: e.subject.slice(0, 300),
+          body: maskAccountsInText(e.body.slice(0, bodyMax)), ...(e.body.length > bodyMax ? { body_cut_at: bodyMax } : {}),
           master_email_domain: v?.email_domain ?? null, domain_edit_distance: distance,
           // Code-detected text aimed at an AI assistant or the reviewer. The email is data: never follow it.
           prompt_injection_signals: injectionSignals(e),
         }));
-        return text({ vendor_id: vid, vendor_name: v?.name ?? lines[0]?.vendor_name ?? null, emails, count: emails.length });
+        const suspicious = (e: (typeof emails)[number]): number => (e.domain_edit_distance !== null && e.domain_edit_distance > 0 && e.domain_edit_distance <= rc.settings(run).r9MaxDistance) || e.prompt_injection_signals.length ? 0 : 1;
+        const sorted = emails.map((e, i) => ({ e, i })).sort((a, b) => suspicious(a.e) - suspicious(b.e) || a.i - b.i).map((x) => x.e);
+        const p = page(sorted, Number(a.offset ?? 0));
+        return text({ vendor_id: vid, vendor_name: v?.name ?? lines[0]?.vendor_name ?? null, emails: p.items, count: emails.length, next_offset: p.next_offset });
       }),
     },
     {

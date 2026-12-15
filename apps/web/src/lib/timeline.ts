@@ -20,7 +20,7 @@ const SKIP_TOOLS = new Set(['create_sub_agent', 'ask_user_question']);
 function shortArgs(name: string, raw: string): string {
   try {
     const a = JSON.parse(raw || '{}') as Record<string, unknown>;
-    if (name === 'release_payment_batch' && Array.isArray(a.line_nos)) return `lines ${a.line_nos.join(', ')}`;
+    if (name === 'release_payment_batch' && Array.isArray(a.line_nos)) return a.line_nos.length > 20 ? `${a.line_nos.length} lines` : `lines ${a.line_nos.join(', ')}`;
     if (name === 'validate_draft') return `${String(a.kind ?? '')} draft, ${String(a.text ?? '').length} chars`;
     if (name === 'send_vendor_verification_request' || name === 'save_investigator_note') return String(a.vendor_id ?? '');
     return Object.entries(a).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join(', ').slice(0, 80);
@@ -47,6 +47,10 @@ function summarise(name: string, content: string): { text: string; error: boolea
     if (body.stop) return { text: 'STOP: batch total does not match the control total', error: true };
     const h = body.headline as Record<string, string>;
     return { text: `Release ${h.release} · Held ${h.hold} · Review ${h.review}`, error: false };
+  }
+  if (name === 'get_flagged_lines' && Array.isArray(body.flagged_lines)) {
+    const from = Number(body.offset) + 1;
+    return { text: `Flagged lines ${from} to ${from + body.flagged_lines.length - 1} of ${String(body.flagged_total)}`, error: false };
   }
   if (name === 'read_vendor_emails') return { text: `${String(body.count)} email(s)`, error: false };
   if (name === 'check_domain') return { text: `${String(body.verdict)} (distance ${String(body.edit_distance)})`, error: false };

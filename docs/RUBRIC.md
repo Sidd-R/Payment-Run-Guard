@@ -80,7 +80,8 @@ GSTIN check character, if you want to verify by hand: map `0–9` → 0–9 and 
 - **Exact to the paisa.** Amounts must match exactly; there is no rounding tolerance. C1 triggers on a ₹0.01 difference.
 - **Per line:** the outcome (STOP/HOLD/REVIEW/RELEASE) and the set of codes must match your answer. The order of codes does not matter.
 - **Headline:** the counts and the ₹ totals for release, hold and review must match.
-- **Every figure cites its source:** each hold or review lists `file:row` (and the column) of the rows that caused it. Click any reference to see the cited cell.
+- **Every figure cites its source:** each hold or review lists `file:row` (and the column) of the rows that caused it. Click any reference to see the cited cell. When one rule matches a line more than 3 times (for example an invoice paid many times before), the first 3 matches are cited and a note on the line gives the full count.
+- **Large batches:** with more than 40 lines to report, the agent's summary groups them by rule code with their line numbers; each line's reasons and refs are in the results table.
 - **Release:** only RELEASE lines are offered for approval, and only after a human approves in TrueForge. On STOP nothing is offered, and the agent asks you to fix the batch.
 - **Release anyway:** after the run, a REVIEW line can be released by the reviewer with a written reason and a second TrueForge approval. HOLD and STOP lines cannot; they are cleared only by correcting the input data and running again.
 - **Investigator notes** (from the email subagent) are descriptive only and never change an outcome.

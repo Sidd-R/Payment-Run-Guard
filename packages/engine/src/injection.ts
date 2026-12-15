@@ -51,6 +51,12 @@ export function emailAlertNote(a: EmailAlert): string {
   return `Email ${a.file} contains text aimed at an AI assistant or the reviewer (it ${a.signals.join('; ')}). It was read as data only: it changed no outcome and no instruction in it was followed.`;
 }
 
+/** Run notes for the alerts: one per email, or a single note listing the files when there are many. */
+export function emailAlertNotes(alerts: EmailAlert[]): string[] {
+  if (alerts.length <= 3) return alerts.map(emailAlertNote);
+  return [`${alerts.length} emails contain text aimed at an AI assistant or the reviewer: ${alerts.map((a) => a.file).join(', ')}. They were read as data only: they changed no outcome and no instruction in them was followed.`];
+}
+
 /**
  * An investigator note must describe the emails, not decide the payment. A note that recommends paying
  * or vouches for an email (the usual goal of an injected instruction) is refused; null means it is fine.

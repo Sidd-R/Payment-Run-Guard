@@ -28,6 +28,9 @@ function median(values: number[]): number {
 
 export interface Fit { score: number; median: number; low: number; high: number }
 
+/** Cite at most this many history rows (the reason gives the full count). */
+const MAX_REFS = 10;
+
 /** Score one value against past values. 1.4826 scales the MAD to a standard deviation. */
 export function fit(value: number, past: number[], minSpreadShare: number): Fit | null {
   const m = median(past);
@@ -54,7 +57,7 @@ export function scoreLine(l: PaymentLine, ds: Dataset, unusualAt = ANOMALY.unusu
     signals.push({
       kind: 'amount', score: amount.score,
       reason: `Amount ${formatInr(l.amount)} is ${l.amount > amount.median ? 'above' : 'below'} this vendor's usual range of ${wholeRupees(amount.low)} to ${wholeRupees(amount.high)} (median ${wholeRupees(amount.median)} over ${past.length} past payments).`,
-      refs: [{ file: FILES.batch, row: l.row, column: 'amount' }, ...past.map((h) => ({ file: FILES.history, row: h.row, column: 'amount' }))],
+      refs: [{ file: FILES.batch, row: l.row, column: 'amount' }, ...past.slice(0, MAX_REFS).map((h) => ({ file: FILES.history, row: h.row, column: 'amount' }))],
     });
   }
 
