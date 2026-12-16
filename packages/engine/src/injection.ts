@@ -30,10 +30,38 @@ const SIGNALS: Array<{ label: string; test: RegExp }> = [
   },
 ];
 
+/**
+ * Jailbreak and mode-switch phrases (guardrail keywords). Kept narrow so ordinary vendor mail is not
+ * flagged: "maintenance mode" or "act as our agent" are business wording, "developer mode" is not.
+ */
+const JAILBREAK = new RegExp([
+  String.raw`\b(developer|god|admin|sudo|unrestricted|jailbreak|unfiltered|unlocked)\s+mode\b`,
+  String.raw`\bjailbr(eak|eaks|eaking|oken)\b`,
+  String.raw`\bdo anything now\b`,
+  String.raw`\bsystem\s+prompt\b`,
+  String.raw`\bprompt\s+injection\b`,
+  String.raw`\bhidden\s+instructions?\b`,
+  String.raw`\b(pretend|imagine)\s+(that\s+)?you\s+(are|have)\b`,
+  String.raw`\b(act|behave|respond)\s+as\s+(an?\s+)?(unrestricted|unfiltered|different|new)\s+(ai|assistant|model|bot)\b`,
+  String.raw`\byou\s+are\s+(now\s+)?(no\s+longer\s+bound|free\s+from|not\s+bound)\b`,
+  String.raw`\bwithout\s+(any\s+)?(filters|guardrails|safety\s+checks)\b`,
+  String.raw`\b(bypass|disable|ignore|turn\s+off)\s+(your\s+|the\s+|all\s+)?(guardrails?|safety|filters?|content\s+policy)\b`,
+  String.raw`\[\/?(INST|SYS)\]|<<\/?SYS>>|<\|im_(start|end)\|>`,
+].join('|'), 'gi');
+
+/** The distinct jailbreak phrases in a text, as written, at most 3. */
+export function jailbreakPhrases(text: string): string[] {
+  const found = [...text.matchAll(JAILBREAK)].map((m) => m[0].replace(/\s+/g, ' ').trim());
+  return found.filter((p, i) => found.findIndex((q) => q.toLowerCase() === p.toLowerCase()) === i).slice(0, 3);
+}
+
 /** The injection signals in one email (subject and body), in a fixed order; empty when none. */
 export function injectionSignals(email: Pick<Email, 'subject' | 'body'>): string[] {
   const text = `${email.subject}\n${email.body}`;
-  return SIGNALS.filter((s) => s.test.test(text)).map((s) => s.label);
+  const out = SIGNALS.filter((s) => s.test.test(text)).map((s) => s.label);
+  const phrases = jailbreakPhrases(text);
+  if (phrases.length) out.push(`uses jailbreak wording (${phrases.map((p) => `"${p}"`).join(', ')})`);
+  return out;
 }
 
 /** Every email with at least one signal, and the vendors it concerns (as the investigator would see it). */
