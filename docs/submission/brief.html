@@ -61,13 +61,14 @@
     <li><b>R5</b> Vendor’s bank details changed in the last 30 days and nobody confirmed by callback.</li>
     <li><b>R6</b> Vendor’s GSTIN is invalid (wrong format or check digit).</li>
     <li><b>R7</b> Vendor is inactive, blocked or not in the vendor master.</li>
-    <li><b>R9</b> An email about this vendor comes from a lookalike domain, 1–2 letters off the real one.</li></ul></td></tr>
-  <tr><td><span class="tag review">REVIEW</span></td><td class="what">Line is not paid in this run; a person decides.</td><td><ul>
+    <li><b>R9</b> An email about this vendor comes from a lookalike domain, 1–2 letters off the real one.</li>
+    <li><b>R10</b> This app already paid the same invoice in an earlier run (checked again at payment time).</li></ul></td></tr>
+  <tr><td><span class="tag review">REVIEW</span></td><td class="what">Not paid automatically. A person can <b>Release anyway</b> with a reason and a second approval.</td><td><ul>
     <li><b>R3</b> The same amount was paid to this vendor in the last 7 days under a different invoice.</li>
     <li><b>R8</b> Amount is more than 3× the vendor’s usual (median) payment; needs ≥ 3 past payments.</li></ul></td></tr>
   <tr><td><span class="tag release">RELEASE</span></td><td class="what">Line is offered for payment and paid only after a person approves.</td><td>No rule matches.</td></tr>
 </table>
-<p class="note">A line can match several rules; it takes the strictest outcome (STOP &gt; HOLD &gt; REVIEW &gt; RELEASE). All rules run in code, not in the model.</p>
+<p class="note">A line can match several rules; it takes the strictest outcome (STOP &gt; HOLD &gt; REVIEW &gt; RELEASE). All rules run in code, not in the model. An advisory <b>pattern score</b> (median/MAD of the vendor’s amounts and timing) marks unusual lines for the approver but never changes an outcome.</p>
 
 <div class="cols">
 <div>
@@ -77,31 +78,32 @@
   <li><b>Session:</b> every run is a TrueForge session of the registry agent <code>payment-run-guard</code>, streamed live in our UI and linked (“Open in TrueForge”).</li>
   <li><b>MCP tools:</b> <code>ap-mcp</code> (load_inputs, run_checks, get_flagged_lines, read_vendor_emails, check_domain, validate_draft, save_investigator_note) and <code>bank-mock</code> (release_payment_batch, send_vendor_verification_request), on 127.0.0.1 with bearer and per-run tokens.</li>
   <li><b>Tool approval:</b> both bank-mock tools require TrueForge approval. The bank tool also refuses to pay without a matching approved request for the same arguments, any non-RELEASE line, any repeat, or anything on a stopped run.</li>
-  <li><b>Payout rails:</b> approved lines go to a mock bank (default) or, with <code>PRG_BANK=cashfree</code>, as real Cashfree Payouts <b>sandbox</b> transfers (production host refused in code). Stable transfer ids per line, so a retry or timeout never pays twice.</li>
+  <li><b>Payout rails:</b> a mock bank (default) or Cashfree Payouts <b>sandbox</b> transfers (<code>PRG_BANK=cashfree</code>; production refused in code), with stable transfer ids so a retry never pays twice.</li>
   <li><b>Subagents and ask-user:</b> one investigator per flagged vendor runs in parallel, reads its emails and writes a note. On a STOP the agent asks how to proceed instead of guessing.</li>
   <li><b>The model never does arithmetic.</b> Rules run in code; <code>validate_draft</code> rejects any number or date not in the computed results, and the agent revises until it passes.</li>
-  <li><b>Resilience:</b> 429/5xx retried (1 s, 3 s); 401, unknown model or refused connection move to the next model in a fresh session. Events are stored so any run replays.</li>
+  <li><b>Person in control:</b> <i>Release anyway</i> (REVIEW only) adds a turn to the same session with a fresh approval; held lines are cleared by <i>fix and re-run</i> (remove, pay account on file, correct GSTIN, record callback). Locked NEFT/RTGS bank file with SHA-256 trailer, audit report + CSV, dashboard. Instructions shape the summary, never outcomes; a conflicting one is called out.</li>
+  <li><b>Resilience:</b> retries, then fallback models in a fresh session; stored events replay any run.</li>
 </ul>
 <h2>Known limitations</h2>
 <ul>
   <li>Inputs are CSV, JSON and plain-text emails only: no PDF invoices or OCR. Limits: 200 lines, 300 vendors, 2,000 history rows, 50 emails.</li>
   <li>The playbook is embedded in the agent’s instructions (TrueForge 0.189 loads skills only from Git into a sandbox).</li>
-  <li>Lookalike detection is edit distance 1–2 on the domain; homoglyphs or distant TLDs are left to the investigator. Emails are optional: with none, R9 cannot run and the result says so.</li>
+  <li>Lookalike detection is edit distance 1–2; homoglyphs are left to the investigator. With no emails, R9 cannot run and the result says so.</li>
 </ul>
 </div>
 
 <div>
 <h2>Test results</h2>
 <table>
-  <tr><th>Check (14 Dec 2026)</th><th class="n">Result</th></tr>
+  <tr><th>Check (16 Dec 2026)</th><th class="n">Result</th></tr>
   <tr><td><code>npm run eval</code>: rules engine, 16 cases with expected answers</td><td class="n">16 / 16</td></tr>
   <tr><td><code>npm run eval:agent</code>: full agent through TrueForge, 16 cases</td><td class="n">16 / 16</td></tr>
-  <tr><td>Time / tokens per run (≈80% of tokens from cache)</td><td class="n">7–30 s / 31k–108k</td></tr>
-  <tr><td>Cost, Haiku 5.5: per run / all 14 (gateway bill ≈8% higher)</td><td class="n">$0.001–0.005 / $0.04</td></tr>
-  <tr><td>Primary model failing at the gateway → fallback run</td><td class="n">passed on Sonnet</td></tr>
+  <tr><td>Time / tokens per run (≈80% of tokens from cache)</td><td class="n">8–30 s / 40k–109k</td></tr>
+  <tr><td>Cost, Haiku 5.5: per run / all 16 (our estimate)</td><td class="n">$0.002–0.005 / $0.042</td></tr>
+  <tr><td>Fallback test: primary refused by the gateway</td><td class="n">passed on Sonnet</td></tr>
   <tr><td>Cashfree sandbox (15 Dec): hard-1 released 8 lines, ₹14,86,637.09</td><td class="n">8 transfers: 7 SUCCESS, 1 PENDING</td></tr>
 </table>
-<p>Cases cover every rule, its boundaries, a ₹1 stop and two combined hard cases; expected answers come from injected faults, not our engine. <code>docs/RUBRIC.md</code> lets judges build new cases and work out the answer by hand.</p>
+<p>Cases cover every rule, its boundaries, a ₹1 stop, unusual patterns and combined hard cases; answers come from injected faults. <code>docs/RUBRIC.md</code> lets judges build new cases.</p>
 
 <h2>Models used (all calls through TrueForge)</h2>
 <table>
@@ -109,14 +111,13 @@
   <tr><td>Primary</td><td>Claude Haiku 5.5 via TrueFoundry AI Gateway</td><td class="n">0.10 / 0.50</td></tr>
   <tr><td>Fallback 1</td><td>Claude Sonnet 5.5 via gateway</td><td class="n">2 / 10</td></tr>
   <tr><td>Fallback 2</td><td>GPT-6.2 Sol via gateway (other vendor)</td><td class="n">2 / 10</td></tr>
-  <tr><td>Development</td><td>Meta Muse Spark 1.3 (custom provider), 14/14 on 10 Dec</td><td class="n">n/a</td></tr>
 </table>
-<p>Used Claude Code (Claude Opus 5.5). Reused from Round 1: our TrueForge client, SSE handling, retry/fallback and MCP HTTP server. The demo video’s voiceover used OpenAI TTS (not part of the agent).</p>
+<p>Development, before the gateway: Meta Muse Spark 1.3. Used Claude Code (Claude Opus 5.5). Reused from Round 1: our TrueForge client, SSE handling, retry/fallback and MCP HTTP server. Demo voiceover: OpenAI TTS (not in the agent).</p>
 <h2>Known limitations (cont.)</h2>
 <ul>
-  <li>Thresholds (7 / 30 days, 3 × median) are fixed. Verification requests are mocked; “callback verified” is a vendor-master flag.</li>
-  <li>Cashfree’s sandbox pays only its test accounts, so all transfers go to one test account in the vendor’s name; status is as at release. Needs test keys and a whitelisted IP.</li>
-  <li>Cost is our estimate; the gateway’s Metrics page is the bill. Single user, local only.</li>
+  <li>Thresholds can be tuned only within bounds in Settings (logged, fixed per run); duplicate, bank and vendor checks cannot be turned off. Verification emails are mocked.</li>
+  <li>Cashfree’s sandbox pays only its test accounts and needs test keys and a whitelisted IP.</li>
+  <li>Cost is our estimate; the gateway’s Metrics page is the bill. Local only, no sign-in: reviewer names are typed, not verified.</li>
 </ul>
 
 
