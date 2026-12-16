@@ -67,7 +67,7 @@ const publicRun = (r: RunRow, runner: RunManager) => {
 
 function listSamples(): Array<{ name: string; description: string }> {
   if (!existsSync(SAMPLES)) return [];
-  return readdirSync(SAMPLES).sort().map((name) => {
+  return readdirSync(SAMPLES, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort().map((name) => {
     const exp = join(SAMPLES, name, 'expected.json');
     const description = existsSync(exp) ? String((JSON.parse(readFileSync(exp, 'utf8')) as { description?: string }).description ?? '') : '';
     return { name, description };

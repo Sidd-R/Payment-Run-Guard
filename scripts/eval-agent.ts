@@ -15,7 +15,7 @@ import { diff } from './eval-diff.ts';
 
 const casesDir = join(ROOT, 'tests', 'cases');
 const only = process.argv.slice(2);
-const names = readdirSync(casesDir).sort().filter((n) => !only.length || only.includes(n));
+const names = readdirSync(casesDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort().filter((n) => !only.length || only.includes(n));
 const { store, runner, wiring } = await boot('eval.sqlite', { autoApprove: true });
 
 let pass = 0;

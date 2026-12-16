@@ -9,7 +9,7 @@ import { diff } from './eval-diff.ts';
 const casesDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'tests', 'cases');
 
 let pass = 0;
-const names = readdirSync(casesDir).sort();
+const names = readdirSync(casesDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
 for (const name of names) {
   const dir = join(casesDir, name);
   const expected = JSON.parse(readFileSync(join(dir, 'expected.json'), 'utf8')) as Expected;
