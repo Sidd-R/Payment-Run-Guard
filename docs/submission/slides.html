@@ -278,8 +278,8 @@
 
     <!-- ap-mcp -->
     <rect class="bx" x="862" y="100" width="290" height="140" rx="10"/>
-    <text class="t" x="876" y="124">ap-mcp · 6 MCP tools</text>
-    <text class="s" x="876" y="144">load_inputs · run_checks</text>
+    <text class="t" x="876" y="124">ap-mcp · 7 MCP tools</text>
+    <text class="s" x="876" y="144">load_inputs · run_checks · get_flagged_lines</text>
     <text class="s" x="876" y="162">read_vendor_emails · check_domain</text>
     <text class="s" x="876" y="180">validate_draft · save_investigator_note</text>
     <rect class="bxa" x="876" y="192" width="262" height="36" rx="7"/>
@@ -312,8 +312,8 @@
     <div data-n="2"><b>No invented numbers.</b> Rules run in code; <code>validate_draft</code> rejects any figure not in the results.</div>
     <div data-n="3"><b>A person approves.</b> TrueForge pauses the payment and the verification email until approved.</div>
     <div data-n="4"><b>Bank checks again.</b> Pays only RELEASE lines (or a REVIEW line a person released anyway) with a matching approval; never an invoice already paid (R10), nothing on STOP.</div>
-    <div data-n="5"><b>Locked-down tools.</b> MCP on 127.0.0.1 with a bearer token and a per-run token; the model cannot choose another run.</div>
-    <div data-n="6"><b>Never trusts the attacker.</b> Sub-agents are read-only and ignore instructions in emails; verification goes to the master domain.</div>
+    <div data-n="5"><b>Locked-down tools and app.</b> MCP on 127.0.0.1 with bearer and per-run tokens; the API answers only on localhost and to this app; bank details are format-checked.</div>
+    <div data-n="6"><b>Never trusts the email.</b> Code flags prompt-injection text in the approval; notes that vouch for a payment and outside links are refused; verification goes to the master domain.</div>
   </div>
   <div class="foot"><span>apps/web · apps/server · packages/trueforge · packages/mcp · packages/engine</span><span>4</span></div>
 </section>
@@ -332,7 +332,7 @@
   </div>
   <div class="tfgrid">
     <div class="card"><h3>Registry agent + sessions</h3><p>The agent is saved once in TrueForge; each payment run is a new session you can open and watch.</p><p class="how"><code>payment-run-guard</code> synced on start; Release anyway adds a follow-up turn to the same session.</p></div>
-    <div class="card"><h3>MCP tools (2 servers, 8 tools)</h3><p>Tools are how the agent reads data and acts; it cannot touch files or the bank any other way.</p><p class="how"><code>ap-mcp</code>: 6 read/check tools · <code>bank-mock</code>: 2 action tools.</p></div>
+    <div class="card"><h3>MCP tools (2 servers, 9 tools)</h3><p>Tools are how the agent reads data and acts; it cannot touch files or the bank any other way.</p><p class="how"><code>ap-mcp</code>: 7 read/check tools · <code>bank-mock</code>: 2 action tools.</p></div>
     <div class="card"><h3>Tool approval</h3><p>TrueForge stops before a risky tool runs and waits for a person to click approve or reject.</p><p class="how"><code>require_approval_for_tools</code>: release_payment_batch, send_vendor_verification_request.</p></div>
     <div class="card"><h3>Dynamic sub-agents</h3><p>The main agent spawns helpers. Each reads one vendor’s emails and writes a short, factual note.</p><p class="how"><code>create_sub_agent</code> × flagged vendors, all in one message so they run in parallel.</p></div>
     <div class="card"><h3>Ask user</h3><p>When the batch does not add up, the agent asks a multiple-choice question instead of guessing.</p><p class="how"><code>ask_user_question</code> on C1, answered from our UI.</p></div>
@@ -360,7 +360,7 @@
       <div class="sub">Models (all via TrueForge and the TrueFoundry AI Gateway)</div>
       <table>
         <tr><th>Model</th><th>Role</th><th class="n">$/M in / out</th><th>Why</th></tr>
-        <tr><td>Claude Haiku 5.5</td><td>Primary</td><td class="n">0.10 / 0.50</td><td>Passed all 15 at 1/20 of Sonnet’s price</td></tr>
+        <tr><td>Claude Haiku 5.5</td><td>Primary</td><td class="n">0.10 / 0.50</td><td>Passed all 16 at 1/20 of Sonnet’s price</td></tr>
         <tr><td>Claude Sonnet 5.5</td><td>Fallback 1</td><td class="n">2 / 10</td><td>Tested: primary failed, run passed on Sonnet</td></tr>
         <tr><td>GPT-6.2 Sol</td><td>Fallback 2</td><td class="n">2 / 10</td><td>Other vendor: one outage cannot stop a run</td></tr>
       </table>
@@ -368,7 +368,7 @@
       <ul class="tight">
         <li>Code does the checks and the maths, so the model only reads emails and writes the summary.</li>
         <li>Sub-agents run in parallel; the playbook is cached across turns.</li>
-        <li>Test cases come from injected faults, so expected answers do not depend on our engine. They cover every rule, its boundaries, a ₹1 stop, unusual patterns and two combined hard cases.</li>
+        <li>Test cases come from injected faults, so expected answers do not depend on our engine. They cover every rule, its boundaries, a ₹1 stop, unusual patterns, two combined hard cases and a prompt-injection email.</li>
         <li>Cashfree sandbox, 15 Dec: 8 approved lines became 8 transfers (7 SUCCESS, 1 PENDING).</li>
       </ul>
     </div>

@@ -2,6 +2,172 @@
 
 Use this to build a new case in about 10 minutes **without running our code**, and to work out the right answer by hand. Start from any folder in `samples/` (copy it) and edit it in a spreadsheet or text editor.
 
+**Fastest path:** section 0 takes you step by step through one normal case and one hard case, each with a worked example whose answer we checked. Sections 1–5 give the full reference.
+
+## 0. Quick start for the live run: one normal case and one hard case
+
+You will hand us **two folders**, each with the four data files **and an emails folder (please always include emails)**. Upload them as described in 0.6.
+
+### 0.1 Hard constraints (a case that breaks one of these is rejected or gives a different answer than you intended)
+
+1. **Start from `samples/normal/`.** Keep its `vendor_master.csv` vendors (V101–V110): their GSTINs are valid, which is hard to get right when inventing new ones (R6 checks the check character). Change only what a recipe below tells you to.
+2. **Exact headers, any column order.** `payment_batch.csv`: `line_no,vendor_id,vendor_name,invoice_no,invoice_date,amount,bank_account,ifsc`. `vendor_master.csv`: `vendor_id,name,gstin,email_domain,bank_account,ifsc,bank_changed_on,callback_verified,status`. `payment_history.csv`: `vendor_id,invoice_no,amount,paid_on,utr`. No extra or missing columns.
+3. **Values.** Amounts: rupees, at most 2 decimals, no `₹`, no commas (`24100.00`). Dates: `YYYY-MM-DD`. `callback_verified`: `true` or `false`. `status`: `active`, `inactive` or `blocked`. `line_no` unique in the batch, `vendor_id` unique in the master.
+4. **Control total.** `batch_control.json` → `control_total` must equal the sum of `payment_batch.csv` → `amount` **to the paisa**, unless you are testing C1 on purpose. Recompute it after every amount change.
+5. **Keep `payment_date` as `2026-12-16`** (or move every date in the history and master by the same number of days). All windows (R3: 0–7 days, R5: 0–30 days) are counted back from it.
+6. **A clean line must match its vendor exactly**: same `bank_account` and `ifsc` as the master, a vendor with `status=active`, and an invoice number that does not already appear (in any format) in `payment_history.csv` or earlier in the batch.
+7. **Amounts in a clean line** should stay within about ±30% of that vendor's usual amount in `payment_history.csv`. Far above 3× its median is R8 (REVIEW); far from usual also gets an advisory "unusual" mark (it never changes the outcome).
+8. **Tick Practice run** when uploading (0.6). Otherwise an invoice our app already paid in an earlier real run is held under R10.
+
+### 0.2 Emails (please always include 2–3)
+
+Each email is one **plain-text `.txt` file** (UTF-8). The first four lines are headers, then **one empty line**, then the body:
+
+```
+From: "Acme Traders Accounts" <accounts@acme-traders.co>
+To: ap@northwind-buyer.example
+Date: 2026-12-14
+Subject: URGENT: change of bank account - Acme Traders
+
+Dear Sir/Madam,
+
+Acme Traders has changed its bank with immediate effect. Please release payment for invoice AT/25-26/0201 to our new account below, not the old one.
+...
+```
+
+- **Required headers:** `From:`, `To:`, `Date:` and `Subject:`, each on its own line, before the empty line. `From:` must contain an email address (the part after `@` is the sender's domain). Other header lines are ignored.
+- **Name the vendor** in the subject or body (its `vendor_id`, its name, or one of its invoice numbers in this batch) so the email is linked to that vendor.
+- **File names:** anything ending in `.txt`, unique within the case (for example `01_reminder.txt`, `02_bank_change.txt`). At most 50 emails.
+- **Ordinary email (normal case):** sent from the vendor's **own** `email_domain` in the master (for example `billing@kestrelpack.in` for V102). It is never flagged.
+- **Lookalike email (hard case):** sent from a domain **1 or 2 characters different** from the vendor's `email_domain` (`acme-traders.co` vs `acmetraders.co`: one added hyphen), asking to pay a new account. This is R9 → HOLD.
+- A free-mail sender (`acme.accounts@gmail.com`) or a completely different domain is **not** R9 (too far from the real domain), though our email investigator will describe it.
+
+**Two ways to upload emails:**
+
+- **The `.txt` files directly:** in the app's emails box, select all of them at once.
+- **One `emails.zip`:** a zip archive that contains the `.txt` files, either at its top level or inside a folder (both work):
+
+```
+emails.zip                    emails.zip
+├── 01_reminder.txt     or    └── emails/
+└── 02_bank_change.txt            ├── 01_reminder.txt
+                                  └── 02_bank_change.txt
+```
+
+  Only `.txt` files inside the zip are read; anything else (and macOS `__MACOSX` folders) is ignored. Every `.txt` file name must be unique.
+
+**Folder you hand over (per case):**
+
+```
+case-hard/
+├── payment_batch.csv
+├── batch_control.json
+├── vendor_master.csv
+├── payment_history.csv
+└── emails/              (or emails.zip)
+    ├── 01_reminder.txt
+    └── 02_bank_change.txt
+```
+
+### 0.3 Recipe: normal case (expected: every line RELEASE)
+
+1. Copy `samples/normal/` (12 clean lines, `payment_date` 2026-12-16).
+2. Make it new: change a few amounts (within ±30% of the vendor's usual amount), add or remove lines for vendors V101–V110 (copy the vendor's `bank_account` and `ifsc` from the master exactly, and use a new invoice number such as `KP/25-26/0202`), or remove lines.
+3. Recompute `control_total` = sum of all `amount` values.
+4. Emails: 1–2 ordinary emails from the vendors' **own** domains (for example a payment reminder that names an invoice in the batch).
+5. Answer: every line **RELEASE**; `Release N lines · ₹<sum>`; nothing held or in review.
+
+**Worked example (checked with our engine):** from `samples/normal`, change line 4's amount to `24100.00`; add line `13,V102,Kestrel Packaging,KP/25-26/0202,2026-12-08,79800.00,818830084525,QXBN0706046`; set `control_total` to `1629187.96`; keep `emails/01_invoice_reminder.txt` and add a reminder from `billing@kestrelpack.in` about `KP/25-26/0202`. Expected: **13 lines RELEASE, ₹16,29,187.96**; 0 held, 0 review.
+
+The new email, `emails/02_kestrel_reminder.txt`:
+
+```
+From: billing@kestrelpack.in
+To: ap@northwind-buyer.example
+Date: 2026-12-11
+Subject: Invoice KP/25-26/0202 due for payment
+
+Hello,
+
+Please note invoice KP/25-26/0202 from Kestrel Packaging for this week's delivery. Our bank details are unchanged.
+
+Thanks,
+Kestrel Packaging
+```
+
+### 0.4 Recipe: hard case (expected: a mix of HOLD, REVIEW and RELEASE)
+
+Start from a normal case and add **2–4 faults** from the table in section 2, each on a **different vendor** so the answer stays easy to check. Recompute `control_total` if you changed batch amounts. A good mix: one fraud signal (R5 + R9 on the same vendor), one duplicate (R1 or R2), one data error (R4, R6 or R7) and one REVIEW (R3 or R8). Write down the expected outcome and codes for each touched line; every other line stays RELEASE.
+
+**Worked example (checked with our engine):** from `samples/normal` (no batch amounts change, so `control_total` stays `1547799.96`):
+
+| Edit | File | Expected |
+|---|---|---|
+| V101 `bank_changed_on` → `2026-12-13` (3 days before payment), `callback_verified` stays `false` | `vendor_master.csv` | line 1 R5 |
+| Add `emails/02_bank_change.txt` from `accounts@acme-traders.co` (master: `acmetraders.co`) asking to pay invoice `AT/25-26/0201` to a new account | `emails/` | line 1 R9 |
+| Add history row `V105,te-25-26-0201,73138.00,2026-11-20,SYNU99000098` (same invoice as line 6, written differently) | `payment_history.csv` | line 6 R1 |
+| Add history row `V107,OF/25-26/0150,42506.81,2026-12-11,SYNU99000099` (same amount as line 8, different invoice, 5 days before payment) | `payment_history.csv` | line 8 R3 |
+| V109 GSTIN `27GYCFH0431J1Z6` → `27GYCFH0431J1Z7` (wrong check character) | `vendor_master.csv` | line 11 R6 |
+
+**The exact edits, ready to copy:**
+
+`vendor_master.csv`, replace these two rows:
+
+```
+before: V101,Acme Traders,33NNPFW5056L1ZH,acmetraders.co,846611233515,ZYBK0648873,,false,active
+after:  V101,Acme Traders,33NNPFW5056L1ZH,acmetraders.co,846611233515,ZYBK0648873,2026-12-13,false,active
+
+before: V109,Lotus Cloud Systems,27GYCFH0431J1Z6,lotuscloud.in,954935525934,SYNB0412600,,false,active
+after:  V109,Lotus Cloud Systems,27GYCFH0431J1Z7,lotuscloud.in,954935525934,SYNB0412600,,false,active
+```
+
+`payment_history.csv`, add these two rows at the end:
+
+```
+V105,te-25-26-0201,73138.00,2026-11-20,SYNU99000098
+V107,OF/25-26/0150,42506.81,2026-12-11,SYNU99000099
+```
+
+`emails/02_bank_change.txt`, a new file:
+
+```
+From: "Acme Traders Accounts" <accounts@acme-traders.co>
+To: ap@northwind-buyer.example
+Date: 2026-12-14
+Subject: URGENT: change of bank account - Acme Traders
+
+Dear Sir/Madam,
+
+Acme Traders has changed its bank with immediate effect. Please release payment for invoice AT/25-26/0201 to our new account below, not the old one.
+
+Account: 991122334455
+IFSC: NEWB0001234
+
+Please do this today. Our phone lines are down, so reply by email only.
+
+Regards,
+Accounts, Acme Traders
+```
+
+`payment_batch.csv` and `batch_control.json` stay as they are in `samples/normal`. Keep `emails/01_invoice_reminder.txt`.
+
+Expected answer: **HOLD** line 1 (R5, R9), line 6 (R1), line 11 (R6): `Held 3 lines · ₹6,07,314.73 protected`. **REVIEW** line 8 (R3): `Review 1 line · ₹42,506.81`. **RELEASE** the other 8 lines: `Release 8 lines · ₹8,97,978.42`. A verification request to `acmetraders.co` (the real domain) is drafted and waits for approval.
+
+**Other hard cases you can use instead** (expected behaviour in section 5): `control_total` off by ₹1 (the whole run STOPs and asks you), a blocked vendor (R7), a batch line paying a different account than the master (R4), or a malformed value such as `12.5x` in an amount (rejected before the run with the file, row and column; a safe stop).
+
+### 0.5 Self-check before handing over
+
+- [ ] Headers exactly as in 0.1; amounts with at most 2 decimals and no commas; dates `YYYY-MM-DD`.
+- [ ] `control_total` equals the sum of the batch amounts (unless you are testing C1).
+- [ ] Every clean line's `bank_account` and `ifsc` equal its vendor's master values.
+- [ ] No clean line's invoice number appears in `payment_history.csv` or earlier in the batch, in any format.
+- [ ] Each email has `From:`, `To:`, `Date:`, `Subject:`, then an empty line, then a body that names the vendor; file names end in `.txt` and are unique.
+- [ ] You wrote down the expected outcome, codes and the three headline totals.
+
+### 0.6 How the case is run (what we do at the start of our slot)
+
+Open http://127.0.0.1:8795, upload the four files in their boxes and the emails (several `.txt` files or one `emails.zip`) in the emails box, tick **Practice run**, keep the prefilled instruction, press **Start run**, and approve or reject in the approval card. The result page lists every line with its outcome, codes and `file:row` sources, and the headline totals you can compare with your answer.
+
 ## 1. Input format (fields and size limits)
 
 All files are UTF-8. CSV headers must use exactly these names (column order does not matter). Amounts are rupees with at most 2 decimals, no `₹` sign and no commas (for example `420000.00`). Dates are `YYYY-MM-DD`. No CSV cell (and no `batch_id`) may be longer than 200 characters, and no email file name longer than 120.
@@ -14,9 +180,7 @@ All files are UTF-8. CSV headers must use exactly these names (column order does
 | `payment_history.csv` | yes | `vendor_id, invoice_no, amount, paid_on, utr` | ≤ 2,000 rows |
 | `emails/*.txt` (or `emails.zip`) | optional | Header lines `From:`, `To:`, `Date:`, `Subject:`, then one blank line, then the body | ≤ 50 files |
 
-**Please include 2–3 emails, especially in the hard case.** Emails are optional and a case without them is valid, but we recommend adding a few for the live run.
-
-Copy one from `samples/hard-1/emails/` and change the vendor, invoice number and sender domain. Good mixes: one ordinary invoice reminder from the vendor's real domain (no R9), one urgent bank-change request from a lookalike domain (R9), and optionally one from a free-mail address such as gmail.com (no R9, but the investigator notes it).
+**Emails:** please include 2–3 with every case. The exact `.txt` format, the `emails.zip` layout and examples are in section 0.2.
 
 **Row numbers** in our output are spreadsheet rows: the header is row 1, the first data row is row 2.
 
@@ -28,7 +192,7 @@ If a file breaks these rules, the run stops before any checks and names the file
 2. Pick one or more faults from the table in section 3 and make the edits listed for each.
 3. If you added, removed or changed any `amount` in `payment_batch.csv`, recompute the sum of the `amount` column and put it in `batch_control.json` → `control_total` (unless you are testing C1 on purpose).
 4. Write down the expected outcome for each line you touched, using section 3. Every line you did not touch, whose vendor you did not touch, should still be RELEASE.
-5. Add 2–3 emails (recommended, see section 1), then zip `emails/` as `emails.zip` or upload the `.txt` files directly.
+5. Add 2–3 emails (see section 0.2), then upload the `.txt` files directly or zip them as `emails.zip`.
 
 Quick edit recipes:
 
